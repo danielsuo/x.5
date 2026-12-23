@@ -1821,6 +1821,188 @@ pub fn verify_exact_readback<R: Read>(
     Ok(())
 }
 
+/// Push-based, constant-memory streaming builder for the unsigned stock Stage-1 `ISP` SD-card
+/// recovery image `firmware.brn` (`165,794,154` B, `SHA-256: 8ccf3478...`, `SPEC.md` §5.5).
+pub struct StreamingRecoveryBrnBuilder {
+    engine: PatchEngine,
+}
+
+impl Default for StreamingRecoveryBrnBuilder {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl StreamingRecoveryBrnBuilder {
+    pub fn new() -> Self {
+        Self {
+            engine: PatchEngine::new(
+                ContainerSpec::ver200_recovery(),
+                Vec::new(),
+                EmitWindow::FullBrn,
+            ),
+        }
+    }
+
+    pub fn push<F>(&mut self, chunk: &[u8], emit: &mut F) -> Result<()>
+    where
+        F: FnMut(&[u8]) -> Result<()>,
+    {
+        self.engine.push(chunk, emit)
+    }
+
+    pub fn finish<F>(self, emit: &mut F) -> Result<RecoveryBrnReceipt>
+    where
+        F: FnMut(&[u8]) -> Result<()>,
+    {
+        let done = self.engine.finish(emit)?;
+        Ok(RecoveryBrnReceipt {
+            input_fpupdate_sha256: done.input_sha256,
+            output_size: done.emitted_bytes,
+            output_brn_sha256: done.out_brn_sha256,
+            output_isp_sha256: done.out_isp_sha256,
+            brn_checksum: done.header_checksum,
+            output_sum_u32: done.out_brn_sum_u32,
+        })
+    }
+}
+
+/// Push-based Gate `G6` read-back verifier for a staged `.brn` image (`FPUPDATE.DAT` in Path 2B or
+/// `firmware.brn`), enforcing exact `BRN_SIZE`, master header, untouched Stage-1 `ISP` (`I1`),
+/// `sum_u32 == 0x00000000`, and exact expected SHA-256 (`< 1 KiB` internal state).
+pub struct StreamingBrnReadbackVerifier {
+    expected_sha256: [u8; 32],
+    pos: u64,
+    sha: Sha256,
+    sum: BrnChecksumHasher,
+    isp: RangeSha256,
+    hdr: RangeCapture,
+}
+
+impl StreamingBrnReadbackVerifier {
+    pub fn new(expected_sha256: [u8; 32]) -> Self {
+        Self {
+            expected_sha256,
+            pos: 0,
+            sha: Sha256::new(),
+            sum: BrnChecksumHasher::new(),
+            isp: RangeSha256::new(ISP_OFFSET, ISP_END),
+            hdr: RangeCapture::new(0, BRN_HEADER_SIZE as usize),
+        }
+    }
+
+    pub fn update(&mut self, chunk: &[u8]) -> Result<()> {
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        let next = self.pos.checked_add(chunk.len() as u64).ok_or_else(|| {
+            X5Error::SdReadbackMismatch("read-back byte counter overflow".to_string())
+        })?;
+        if next > BRN_SIZE {
+            return Err(X5Error::SdReadbackMismatch(format!(
+                "staged .brn exceeds expected {BRN_SIZE} bytes (read >= {next})"
+            )));
+        }
+        self.sha.update(chunk);
+        self.sum.update(chunk);
+        self.isp.observe(self.pos, chunk);
+        self.hdr.observe(self.pos, chunk);
+        self.pos = next;
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<BrnReadbackReceipt> {
+        if self.pos != BRN_SIZE {
+            return Err(X5Error::SdReadbackMismatch(format!(
+                "staged .brn size {} != expected {BRN_SIZE}",
+                self.pos
+            )));
+        }
+        let brn_checksum = verify_master_header(&self.hdr.buf)?;
+        let sum_u32 = self.sum.finalize();
+        if sum_u32 != 0 {
+            return Err(X5Error::FirmwareChecksumNonzero { sum: sum_u32 });
+        }
+        let isp_sha256 = self.isp.finalize();
+        if isp_sha256 != SHA256_STOCK_ISP {
+            return Err(X5Error::Stage1IspModified {
+                expected: SHA256_STOCK_ISP_HEX.to_string(),
+                actual: hex_encode_32(&isp_sha256),
+            });
+        }
+        let digest: [u8; 32] = self.sha.finalize().into();
+        if digest != self.expected_sha256 {
+            return Err(X5Error::SdReadbackMismatch(format!(
+                "SHA-256 mismatch: expected {}, got {}",
+                hex_encode_32(&self.expected_sha256),
+                hex_encode_32(&digest)
+            )));
+        }
+        Ok(BrnReadbackReceipt {
+            size: self.pos,
+            sha256: digest,
+            isp_sha256,
+            brn_checksum,
+            sum_u32,
+        })
+    }
+}
+
+/// Push-based Gate `G6` read-back verifier asserting exact byte size and SHA-256 for any staged
+/// SD artifact (`EnableTest.txt`, `X5_BACKUP/dump_mtd.sh`, or factory-revert `FPUPDATE.DAT`).
+pub struct StreamingExactReadbackVerifier {
+    expected_size: u64,
+    expected_sha256: [u8; 32],
+    pos: u64,
+    sha: Sha256,
+}
+
+impl StreamingExactReadbackVerifier {
+    pub fn new(expected_size: u64, expected_sha256: [u8; 32]) -> Self {
+        Self {
+            expected_size,
+            expected_sha256,
+            pos: 0,
+            sha: Sha256::new(),
+        }
+    }
+
+    pub fn update(&mut self, chunk: &[u8]) -> Result<()> {
+        if chunk.is_empty() {
+            return Ok(());
+        }
+        self.pos = self.pos.checked_add(chunk.len() as u64).ok_or_else(|| {
+            X5Error::SdReadbackMismatch("read-back byte counter overflow".to_string())
+        })?;
+        if self.pos > self.expected_size {
+            return Err(X5Error::SdReadbackMismatch(format!(
+                "file size > expected {} bytes",
+                self.expected_size
+            )));
+        }
+        self.sha.update(chunk);
+        Ok(())
+    }
+
+    pub fn finish(self) -> Result<()> {
+        if self.pos != self.expected_size {
+            return Err(X5Error::SdReadbackMismatch(format!(
+                "file size {} != expected {} bytes",
+                self.pos, self.expected_size
+            )));
+        }
+        let got: [u8; 32] = self.sha.finalize().into();
+        if got != self.expected_sha256 {
+            return Err(X5Error::SdReadbackMismatch(format!(
+                "SHA-256 mismatch: expected {}, got {}",
+                hex_encode_32(&self.expected_sha256),
+                hex_encode_32(&got)
+            )));
+        }
+        Ok(())
+    }
+}
+
 /// Stream-copy stock signed `Ver.2.00` `FPUPDATE.DAT` (`165,795,434` B) for factory revert (`§5.4`),
 /// verifying `G1` exact size and SHA-256 in a single `4 MiB`-chunked pass.
 pub fn copy_verified_stock_fpupdate<R: Read, W: Write>(

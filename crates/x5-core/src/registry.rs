@@ -1,8 +1,8 @@
 //! Data-driven Fujifilm X half (`X-HF1` / `KC36D10`) firmware compatibility registry and
 //! constant-RAM streaming firmware identifier.
 //!
-//! `x.5` tags releases by supported Fujifilm firmware version (`v<fuji_version>-x5.<rev>`, starting
-//! from `v2.0.0-x5.1` for official `Ver.2.00` / internal `2.00.06`). When a user drops an
+//! `x.5` tags releases by supported Fujifilm firmware version (`v<fuji_version>-x.5.<rev>`, starting
+//! from `v2.0.0-x.5.1` for official `Ver.2.00` / internal `2.00.06`). When a user drops an
 //! `FPUPDATE.DAT` in the browser PWA or CLI, [`identify_firmware`] / [`FirmwareIdentifier`] matches
 //! its exact SHA-256 and byte length against [`FirmwareRegistry`] and classifies it into:
 //! - [`FirmwareMatch::Supported`] — exact known stock firmware mapped to its latest compatible
@@ -51,7 +51,7 @@ pub struct FirmwareSupportEntry {
     pub fuji_display_version: String,
     /// Internal `FFSD_BRN:KC36D10` version triple (e.g. `"2.00.06"` from `v2.0x00.0x06`).
     pub fuji_internal_version: String,
-    /// Latest matching `x.5` release tag for this firmware (`"v<fuji_version>-x5.<rev>"`, e.g. `"v2.0.0-x5.1"`).
+    /// Latest matching `x.5` release tag for this firmware (`"v<fuji_version>-x.5.<rev>"`, e.g. `"v2.0.0-x.5.1"`).
     pub x5_release_tag: String,
     /// Exact expected `FPUPDATE.DAT` byte length (e.g. `165_795_434`).
     pub size_bytes: u64,
@@ -75,7 +75,7 @@ impl FirmwareSupportEntry {
         }
     }
 
-    /// Return the numeric `x.5` revision (`<rev>` in `v<fuji_version>-x5.<rev>`).
+    /// Return the numeric `x.5` revision (`<rev>` in `v<fuji_version>-x.5.<rev>`).
     pub fn x5_revision(&self) -> Option<u32> {
         parse_x5_release_tag(&self.x5_release_tag)
             .filter(|(fw, _)| *fw == self.fuji_version)
@@ -104,7 +104,7 @@ impl FirmwareSupportEntry {
         }
         let Some((tag_fw, _rev)) = parse_x5_release_tag(&self.x5_release_tag) else {
             return Err(X5Error::FirmwareHeaderInvalid(format!(
-                "invalid registry x5_release_tag {:?} (expected 'v<fuji_version>-x5.<rev>')",
+                "invalid registry x5_release_tag {:?} (expected 'v<fuji_version>-x.5.<rev>')",
                 self.x5_release_tag
             )));
         };
@@ -178,7 +178,7 @@ impl FirmwareMatch {
 }
 
 /// Data-driven catalog of supported Fujifilm X half (`X-HF1`) stock firmware images and their
-/// matching `v<fuji_version>-x5.<rev>` release tags.
+/// matching `v<fuji_version>-x.5.<rev>` release tags.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FirmwareRegistry {
     entries: Vec<FirmwareSupportEntry>,
@@ -192,7 +192,7 @@ impl Default for FirmwareRegistry {
 
 impl FirmwareRegistry {
     /// Built-in authoritative registry shipped with `x5-core` (starting from Fujifilm `2.0.0` ->
-    /// `v2.0.0-x5.1`).
+    /// `v2.0.0-x.5.1`).
     pub fn builtin() -> Self {
         Self {
             entries: vec![FirmwareSupportEntry::x_hf1_v2_0_0()],
@@ -239,7 +239,7 @@ impl FirmwareRegistry {
             .find(|e| e.stock_sha256.eq_ignore_ascii_case(sha256_hex))
     }
 
-    /// Return the latest (`max <rev>` in `v<fuji_version>-x5.<rev>`) entry for a Fujifilm version
+    /// Return the latest (`max <rev>` in `v<fuji_version>-x.5.<rev>`) entry for a Fujifilm version
     /// such as `"2.0.0"` (also accepts a leading `"v"`).
     pub fn latest_for_fuji_version(&self, fuji_version: &str) -> Option<&FirmwareSupportEntry> {
         let normalized = fuji_version.strip_prefix('v').unwrap_or(fuji_version);
@@ -597,13 +597,13 @@ pub fn identify_firmware_bytes(bytes: &[u8]) -> FirmwareMatch {
     FirmwareRegistry::builtin().identify_bytes(bytes)
 }
 
-/// Parse a canonical `x.5` firmware-aligned release tag of the form `v<maj>.<min>.<patch>-x5.<rev>`
+/// Parse a canonical `x.5` firmware-aligned release tag of the form `v<maj>.<min>.<patch>-x.5.<rev>`
 /// (with `<rev> >= 1`, no leading zeros), returning `(<fuji_version>, <rev>)`.
 ///
-/// Example: `parse_x5_release_tag("v2.0.0-x5.1") == Some(("2.0.0", 1))`.
+/// Example: `parse_x5_release_tag("v2.0.0-x.5.1") == Some(("2.0.0", 1))`.
 pub fn parse_x5_release_tag(tag: &str) -> Option<(&str, u32)> {
     let rest = tag.strip_prefix('v')?;
-    let (fuji_ver, rev_str) = rest.split_once("-x5.")?;
+    let (fuji_ver, rev_str) = rest.split_once("-x.5.")?;
     if !is_valid_semver_triple(fuji_ver) {
         return None;
     }

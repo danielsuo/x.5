@@ -1,0 +1,18 @@
+[package]
+name = "x5-wasm"
+description = "Thin #![forbid(unsafe_code)] wasm-bindgen bridge over x5-core for the zero-install x.5 consumer WebUSB PWA."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+wasm-bindgen.workspace = true
+x5-core.workspace = true

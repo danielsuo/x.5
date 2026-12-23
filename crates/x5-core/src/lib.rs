@@ -15,6 +15,7 @@ pub mod firmware;
 pub mod installer;
 pub mod registry;
 pub mod usb;
+pub mod zip;
 
 pub use diagnostics::{
     ActiveView, AppVersion, BrowserFamily, CoarseBrowser, CoarseOs, CpuArch,
@@ -37,7 +38,8 @@ pub use fif1::{
 pub use firmware::{
     BrnChecksumHasher, BrnReadbackReceipt, BuiltinPatchId, FirmwareVerificationReport,
     PatchProfile, PatchedBrnReceipt, PatchedDramReceipt, RecoveryBrnReceipt, StreamingBrnPatcher,
-    StreamingFirmwareVerifier, VerifiedStockFirmware, WordPatch, brn_sum_u32,
+    StreamingBrnReadbackVerifier, StreamingExactReadbackVerifier, StreamingFirmwareVerifier,
+    StreamingRecoveryBrnBuilder, VerifiedStockFirmware, WordPatch, brn_sum_u32,
     build_patched_brn_streaming, build_patched_dram_streaming, build_recovery_brn_streaming,
     copy_verified_stock_fpupdate, parse_and_verify_hdr3, recompute_brn_checksum,
     verify_brn_readback, verify_exact_readback, verify_iab_footer, verify_master_header,
@@ -65,4 +67,9 @@ pub use usb::{
     LinuxCmd, PollPolicy, ThreadxCmd, UsbCameraMode, UsbDeviceInfo, UsbTransport, UvcCmd,
     exec_uvc_command, linux_mount_diskd_cmds, linux_run_mtd_backup_cmd,
     linux5_run_mtd_backup_token, matches_clbt_boot_key, path_2b_ram_stub_cmds,
+};
+pub use zip::{
+    Crc32Hasher, StoreZipWriter, ZipCentralDirectorySpan, ZipCentralEntry, crc32_bytes,
+    locate_zip_central_directory, parse_zip_central_directory, resolve_zip_entry_data_offset,
+    validate_zip_entry_path,
 };

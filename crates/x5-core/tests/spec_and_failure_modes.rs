@@ -1970,30 +1970,31 @@ fn diagnostics_allowlist_non_pii_and_url_budget_enforced() {
         assert!(mailto.starts_with("mailto:feedback@example.com?subject="));
     }
 
-    // Firmware-aligned release tags (`v2.0.0-x5.1`, `v2.0.0-x5.1+06d3e7c`) are valid AppVersions.
-    assert!(AppVersion::new("v2.0.0-x5.1").is_ok());
-    assert!(AppVersion::new("v2.0.0-x5.1+06d3e7c").is_ok());
-    assert_eq!(AppVersion::current_release_tag().as_str(), "v2.0.0-x5.1");
+    // Firmware-aligned release tags (`v2.0.0-x.5.1`, `v2.0.0-x.5.1+06d3e7c`) are valid AppVersions.
+    assert!(AppVersion::new("v2.0.0-x.5.1").is_ok());
+    assert!(AppVersion::new("v2.0.0-x.5.1+06d3e7c").is_ok());
+    assert_eq!(AppVersion::current_release_tag().as_str(), "v2.0.0-x.5.1");
 }
 
 #[test]
 fn firmware_registry_identify_streaming_and_support_issue_url() {
-    // 1. Canonical release-tag grammar (`v<fuji_semver>-x5.<rev>`, starting from `v2.0.0-x5.1`).
-    assert_eq!(parse_x5_release_tag("v2.0.0-x5.1"), Some(("2.0.0", 1)));
-    assert_eq!(parse_x5_release_tag("v2.1.0-x5.12"), Some(("2.1.0", 12)));
+    // 1. Canonical release-tag grammar (`v<fuji_semver>-x.5.<rev>`, starting from `v2.0.0-x.5.1`).
+    assert_eq!(parse_x5_release_tag("v2.0.0-x.5.1"), Some(("2.0.0", 1)));
+    assert_eq!(parse_x5_release_tag("v2.1.0-x.5.12"), Some(("2.1.0", 12)));
     for bad_tag in [
-        "2.0.0-x5.1",
-        "v2.0-x5.1",
-        "v2.0.0-x5.0",
-        "v2.0.0-x5.01",
-        "v02.0.0-x5.1",
+        "2.0.0-x.5.1",
+        "v2.0.0-x5.1",
+        "v2.0-x.5.1",
+        "v2.0.0-x.5.0",
+        "v2.0.0-x.5.01",
+        "v02.0.0-x.5.1",
         "v2.0.0-rc.1",
         "",
     ] {
         assert_eq!(parse_x5_release_tag(bad_tag), None, "must reject {bad_tag}");
     }
 
-    // 2. Builtin registry pins official Ver.2.00 (`2.0.0` / `2.00.06` -> `v2.0.0-x5.1`).
+    // 2. Builtin registry pins official Ver.2.00 (`2.0.0` / `2.00.06` -> `v2.0.0-x.5.1`).
     let builtin = FirmwareRegistry::builtin();
     assert_eq!(builtin.entries().len(), 1);
     let v200 = builtin
@@ -2027,7 +2028,7 @@ fn firmware_registry_identify_streaming_and_support_issue_url() {
         img
     };
 
-    // 4. Custom multi-entry registry maps SHA-256 -> entry, picks latest `-x5.<rev>`, and rejects bad rows.
+    // 4. Custom multi-entry registry maps SHA-256 -> entry, picks latest `-x.5.<rev>`, and rejects bad rows.
     let syn_v200 = make_sunp_image(
         Some(b"FFSD_BRN:KC36D10 v2.0x00.0x06@HW_KC36D10_B0\0"),
         0x240,
@@ -2038,7 +2039,7 @@ fn firmware_registry_identify_streaming_and_support_issue_url() {
         fuji_version: "2.0.0".to_string(),
         fuji_display_version: "2.00".to_string(),
         fuji_internal_version: "2.00.06".to_string(),
-        x5_release_tag: "v2.0.0-x5.1".to_string(),
+        x5_release_tag: "v2.0.0-x.5.1".to_string(),
         size_bytes: syn_v200.len() as u64,
         stock_sha256: syn_v200_hex,
         supported_profiles: vec![BuiltinPatchId::P1, BuiltinPatchId::P2],
@@ -2047,7 +2048,7 @@ fn firmware_registry_identify_streaming_and_support_issue_url() {
         fuji_version: "2.0.0".to_string(),
         fuji_display_version: "2.00".to_string(),
         fuji_internal_version: "2.00.08".to_string(),
-        x5_release_tag: "v2.0.0-x5.2".to_string(),
+        x5_release_tag: "v2.0.0-x.5.2".to_string(),
         size_bytes: 0x2000,
         stock_sha256: "a".repeat(64),
         supported_profiles: vec![BuiltinPatchId::P1],
@@ -2062,12 +2063,12 @@ fn firmware_registry_identify_streaming_and_support_issue_url() {
             .latest_for_fuji_version("2.0.0")
             .unwrap()
             .x5_release_tag,
-        "v2.0.0-x5.2"
+        "v2.0.0-x.5.2"
     );
     assert!(FirmwareRegistry::with_entries(vec![]).is_err());
     assert!(FirmwareRegistry::with_entries(vec![e1.clone(), e1.clone()]).is_err());
     let mut bad_entry = e1.clone();
-    bad_entry.x5_release_tag = "v2.1.0-x5.1".to_string();
+    bad_entry.x5_release_tag = "v2.1.0-x.5.1".to_string();
     assert!(FirmwareRegistry::with_entries(vec![bad_entry]).is_err());
 
     // 5. Unsupported future & older X half versions + 1-byte..64-byte chunk boundary invariance +

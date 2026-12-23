@@ -30,7 +30,7 @@ use crate::usb_rusb::{RusbTransport, platform_permission_hint, scan_cameras};
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "x5",
+    name = "x.5",
     version,
     about = "Fujifilm X half (X-HF1) Ver.2.00 zero-teardown sidecar .RAW installer & offline raw2dng converter"
 )]
@@ -54,7 +54,7 @@ enum Commands {
         issue_category: CliIssueCategory,
     },
 
-    /// Match a firmware file against `FirmwareRegistry` (`Supported` -> `v<fuji>-x5.<rev>`, `UnsupportedVersion`, `NotXHalfFirmware`).
+    /// Match a firmware file against `FirmwareRegistry` (`Supported` -> `v<fuji>-x.5.<rev>`, `UnsupportedVersion`, `NotXHalfFirmware`).
     IdentifyFw {
         /// Path to candidate `FPUPDATE.DAT` (omit when passing `--list-supported`).
         #[arg(required_unless_present = "list_supported")]
@@ -90,7 +90,7 @@ enum Commands {
         /// Verify a captured Tier-0 `DSCFxxxx.RAW` file (`{iCatCh}` + `raw2dng` round-trip) without USB.
         #[arg(long, value_name = "RAW_FILE")]
         verify_raw: Option<PathBuf>,
-        /// Write the verified Gate G3 Tier-0 receipt JSON to this path (used by `x5 install --tier0`).
+        /// Write the verified Gate G3 Tier-0 receipt JSON to this path (used by `x.5 install --tier0`).
         #[arg(long, value_name = "RECEIPT_JSON")]
         receipt_out: Option<PathBuf>,
         /// Output machine-readable JSON.
@@ -159,7 +159,7 @@ enum Commands {
         /// Path to verified camera-bound Tier-1 `backup-manifest.json` (Gates G2 & G4).
         #[arg(long, value_name = "MANIFEST_JSON")]
         backup: PathBuf,
-        /// Path to verified Tier-0 receipt JSON (from `x5 trial --verify-raw`) or a `DSCFxxxx.RAW` file (Gate G3).
+        /// Path to verified Tier-0 receipt JSON (from `x.5 trial --verify-raw`) or a `DSCFxxxx.RAW` file (Gate G3).
         #[arg(long, value_name = "RECEIPT_OR_RAW")]
         tier0: PathBuf,
         /// Mounted SD card root holding the staged image (verified via `fsync` + physical read-back for Gate G6 & G7)
@@ -897,7 +897,7 @@ fn cmd_backup(args: BackupArgs) -> Result<()> {
                 ENABLE_TEST_FILENAME
             );
             println!(
-                "  Next: insert SD into camera, set STILL/MOVIE = MOVIE and FLASH = ON, hold [PLAY] while powering on into Clbt (BootKey 0x00300002), connect USB-C, and run `x5 backup`."
+                "  Next: insert SD into camera, set STILL/MOVIE = MOVIE and FLASH = ON, hold [PLAY] while powering on into Clbt (BootKey 0x00300002), connect USB-C, and run `x.5 backup`."
             );
         }
         return Ok(());
@@ -967,7 +967,7 @@ fn cmd_backup(args: BackupArgs) -> Result<()> {
         );
         println!(
             "  Next: wait 30 s for MTD sync, power camera OFF, mount SD on computer, and run:\n  \
-             x5 backup --verify-only --sd <SD_ROOT> --firmware <FPUPDATE.DAT> --out <BACKUP_DIR>"
+             x.5 backup --verify-only --sd <SD_ROOT> --firmware <FPUPDATE.DAT> --out <BACKUP_DIR>"
         );
     }
     Ok(())
@@ -1168,7 +1168,7 @@ fn cmd_install(args: InstallArgs) -> Result<()> {
             let staged_path = sd_root.join(FPUPDATE_FILENAME);
             let sd_file = File::open(&staged_path).map_err(|e| {
                 X5Error::SdReadbackMismatch(format!(
-                    "missing staged {} (run `x5 stage` first): {e}",
+                    "missing staged {} (run `x.5 stage` first): {e}",
                     staged_path.display()
                 ))
             })?;
@@ -1185,7 +1185,7 @@ fn cmd_install(args: InstallArgs) -> Result<()> {
             let staged_path = sd_root.join("X5_DRAM.BIN");
             let sd_file = File::open(&staged_path).map_err(|e| {
                 X5Error::SdReadbackMismatch(format!(
-                    "missing staged {} (run `x5 stage --mode path2a` first): {e}",
+                    "missing staged {} (run `x.5 stage --mode path2a` first): {e}",
                     staged_path.display()
                 ))
             })?;

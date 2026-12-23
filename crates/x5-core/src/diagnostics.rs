@@ -100,7 +100,7 @@ impl AppVersion {
         };
         let _ = sha_part;
         // Require leading ASCII digit (or `'v'` + ASCII digit for firmware-aligned release tags
-        // such as `v2.0.0-x5.1`) and forbid pure hex digests or path/identity separators.
+        // such as `v2.0.0-x.5.1`) and forbid pure hex digests or path/identity separators.
         let ver_core = ver_part.strip_prefix('v').unwrap_or(ver_part);
         if ver_core.is_empty()
             || !ver_core.as_bytes()[0].is_ascii_digit()
@@ -110,7 +110,7 @@ impl AppVersion {
             || !ver_core.contains('.')
         {
             return Err(X5Error::DiagnosticsInvalid(
-                "app_version must be a release tag such as 'v2.0.0-x5.1' or '0.1.0+abcdef0'"
+                "app_version must be a release tag such as 'v2.0.0-x.5.1' or '0.1.0+abcdef0'"
                     .to_string(),
             ));
         }
@@ -122,7 +122,7 @@ impl AppVersion {
         Self(env!("CARGO_PKG_VERSION").to_string())
     }
 
-    /// Current firmware-aligned `x.5` release tag (`"v2.0.0-x5.1"`).
+    /// Current firmware-aligned `x.5` release tag (`"v2.0.0-x.5.1"`).
     pub fn current_release_tag() -> Self {
         Self(X5_RELEASE_TAG_V200.to_string())
     }

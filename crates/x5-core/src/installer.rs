@@ -1714,7 +1714,7 @@ pub fn evaluate_preflight_gates(
         match input.tier0_receipt {
             Some(r) => r.check(),
             None => Err(X5Error::Tier0NotVerified(
-                "run 'x5 trial' and validate at least one DSCFxxxx.RAW capture first".to_string(),
+                "run 'x.5 trial' and validate at least one DSCFxxxx.RAW capture first".to_string(),
             )),
         }
     );

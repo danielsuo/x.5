@@ -236,7 +236,7 @@ fn cli_trial_verify_sd_prepare_and_non_pii_probe_diagnostics() {
     let list_json: serde_json::Value = serde_json::from_slice(&list_out.stdout).unwrap();
     assert_eq!(list_json[0]["fuji_version"], "2.0.0");
     assert_eq!(list_json[0]["fuji_internal_version"], "2.00.06");
-    assert_eq!(list_json[0]["x5_release_tag"], "v2.0.0-x5.1");
+    assert_eq!(list_json[0]["x5_release_tag"], "v2.0.0-x.5.1");
 
     let future_fw = tmp.path().join("FPUPDATE_210.DAT");
     let mut future_bytes = vec![0u8; 0x1000];
@@ -305,7 +305,7 @@ fn cli_real_firmware_end_to_end_when_env_set() {
     assert_eq!(id_json["result"]["status"], "supported");
     assert_eq!(id_json["result"]["fuji_version"], "2.0.0");
     assert_eq!(id_json["result"]["fuji_internal_version"], "2.00.06");
-    assert_eq!(id_json["result"]["x5_release_tag"], "v2.0.0-x5.1");
+    assert_eq!(id_json["result"]["x5_release_tag"], "v2.0.0-x.5.1");
     assert_eq!(id_json["result"]["stock_sha256"], SHA256_STOCK_FPUPDATE_HEX);
     assert_eq!(
         id_json["result"]["supported_profiles"],

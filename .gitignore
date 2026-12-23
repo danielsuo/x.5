@@ -17,4 +17,5 @@ dist/
 *.BIN
 *.bin
 backup-manifest.json
+x.5-backup-*.zip
 x5-backup-*.zip

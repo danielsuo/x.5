@@ -20,8 +20,8 @@ pub const STOCK_FUJI_VERSION: &str = "2.0.0";
 pub const STOCK_FUJI_DISPLAY_VERSION: &str = "2.00";
 /// Internal `FFSD_BRN:KC36D10` version triple (`v2.0x00.0x06` -> `"2.00.06"`).
 pub const STOCK_FUJI_INTERNAL_VERSION: &str = "2.00.06";
-/// Canonical `x.5` firmware-aligned release tag for Fujifilm X half `2.0.0` (`v<fuji>-x5.<rev>`).
-pub const X5_RELEASE_TAG_V200: &str = "v2.0.0-x5.1";
+/// Canonical `x.5` firmware-aligned release tag for Fujifilm X half `2.0.0` (`v<fuji>-x.5.<rev>`).
+pub const X5_RELEASE_TAG_V200: &str = "v2.0.0-x.5.1";
 /// Sunplus/Ability project identifier checked by `FFSD_BRN:` (`fw+0x09bc4da9`) on Fujifilm X half.
 pub const X5_FUJI_PROJECT_ID: &str = "KC36D10";
 /// ASCII prefix introducing the embedded firmware version banner (`fw+0x08fe46a4`).

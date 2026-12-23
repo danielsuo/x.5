@@ -1,0 +1,20 @@
+/target/
+node_modules/
+pkg/
+dist/
+
+# Never commit firmware images, camera backups, or raw captures
+*.DAT
+*.dat
+*.brn
+*.BRN
+*.RAW
+*.raw
+*.DAK
+*.dak
+*.DNG
+*.dng
+*.BIN
+*.bin
+backup-manifest.json
+x5-backup-*.zip

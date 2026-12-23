@@ -17,7 +17,21 @@ jobs:
     name: Test & Build Static PWA
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository (SHA-256 git compatible)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          OBJ_FMT="sha256"
+          if [ "${#GITHUB_SHA}" -eq 40 ]; then OBJ_FMT="sha1"; fi
+          git init --object-format="${OBJ_FMT}" .
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --no-tags --depth=1 origin "${GITHUB_SHA}"
+          git checkout --detach FETCH_HEAD
+
+      - name: Install system libusb headers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends pkg-config libusb-1.0-0-dev
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -34,7 +48,10 @@ jobs:
       - name: Install locked wasm-bindgen-cli
         run: |
           WB_VER="$(awk '$0 == "name = \"wasm-bindgen\"" { f=1; next } f && /^version = / { gsub(/"/, "", $3); print $3; exit }' Cargo.lock)"
-          cargo install --locked wasm-bindgen-cli --version "${WB_VER}"
+          ARCHIVE="wasm-bindgen-${WB_VER}-x86_64-unknown-linux-musl"
+          curl -fsSL "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/${WB_VER}/${ARCHIVE}.tar.gz" \
+            | tar -xz -C "${RUNNER_TEMP}"
+          install -m 0755 "${RUNNER_TEMP}/${ARCHIVE}/wasm-bindgen" "${HOME}/.cargo/bin/wasm-bindgen"
 
       - name: Build static web bundle
         run: ./web/build.sh
@@ -61,3 +78,4 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+

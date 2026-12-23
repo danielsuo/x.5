@@ -21,7 +21,7 @@ Every release of `x.5` is version-matched to an exact, SHA-256-verified official
 3. **Try RAW Once:** Optionally enable temporary RAW capture with zero permanent changes (resets on power-off) and inspect a real test `.RAW` shot.
 4. **Safety Backup:** Connect over WebUSB and save your verified `x.5-backup-xhalf-*.zip` (all per-camera calibration files, live firmware snapshot, read-only flash partitions, and emergency recovery file). Your lens shading calibration is also cached locally in your browser for DNG conversion.
 5. **Install or Restore:** Enable persistent RAW + JPEG shooting (after verified `Ver. 2.00` firmware, a verified test `.RAW`, a saved safety backup, and `>= 80%` battery), or restore 100% original Fujifilm `Ver. 2.00` firmware anytime (`PLAY` + Power On).
-6. **Convert RAW → DNG:** Drop `DSCFxxxx.RAW` files (with optional paired `.JPG` and `.DAK` files) to export calibrated, losslessly compressed Adobe DNG 1.4 files — 100% locally and offline, with zero uploads or telemetry.
+6. **Convert RAW → DNG:** Drop `DSCFxxxx.RAW` files (with optional paired `.JPG` and `.DAK` files) to export calibrated, uncompressed 16-bit Adobe DNG 1.4 files — 100% locally and offline, with zero uploads or telemetry.
 
 ## Developer & CLI Build
 
@@ -44,7 +44,7 @@ cargo test --workspace
 
 # Run the native CLI
 cargo run --release -p x5-cli -- identify-fw --list-supported
-cargo run --release -p x5-cli -- raw2dng DSCF0001.RAW --compress
+cargo run --release -p x5-cli -- raw2dng DSCF0001.RAW
 ```
 
 ## License

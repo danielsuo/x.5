@@ -31,7 +31,11 @@ if [[ "${INSTALLED_WB_VER}" != "${LOCKED_WB_VER}" ]]; then
 fi
 
 echo "==> Building x5-wasm (wasm32-unknown-unknown, release)…"
-cargo build \
+CARGO_HOME_DIR="$(cd "${CARGO_HOME:-${HOME}/.cargo}" 2>/dev/null && pwd -P || printf '%s' "${CARGO_HOME:-${HOME}/.cargo}")"
+REPO_ROOT_REAL="$(cd "${REPO_ROOT}" && pwd -P)"
+REMAP_FLAGS="--remap-path-prefix=${CARGO_HOME_DIR}=/cargo --remap-path-prefix=${REPO_ROOT_REAL}=/src --remap-path-prefix=${HOME}=/home"
+RUSTFLAGS="${RUSTFLAGS:+${RUSTFLAGS} }${REMAP_FLAGS}" \
+  cargo build \
   --manifest-path "${REPO_ROOT}/Cargo.toml" \
   --locked \
   --release \

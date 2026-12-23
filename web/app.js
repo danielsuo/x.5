@@ -210,7 +210,7 @@ function friendlyMessageForError(err) {
       return {
         code,
         title: "An old firmware update file is already on this SD card",
-        body: "This SD card still has a firmware.brn file at its top level from an earlier update or recovery. Remove it first so your camera starts up cleanly.",
+        body: "This SD card still has a firmware.brn or FPUPDATE.DAT file at its top level from an earlier update or recovery. Remove it first so your camera starts up cleanly.",
       };
     case "E_SD_READBACK_MISMATCH":
     case "E_SD_LOW_SPACE":
@@ -965,7 +965,7 @@ async function handleManualDownloadPrep() {
       "sd-prep-status",
       "warn",
       "Helper files downloaded — copy them onto your SD card",
-      `Place ${assets.enableTestFilename} at the top level of your SD card and dump_mtd.sh inside a folder named X5_BACKUP (so its path is ${assets.dumpMtdRelPath}). Remove any old firmware.brn from the card, then ${safeEjectInstruction(state.env.os_family).toLowerCase()}`,
+      `Place ${assets.enableTestFilename} at the top level of your SD card and dump_mtd.sh inside a folder named X5_BACKUP (so its path is ${assets.dumpMtdRelPath}). Remove any old firmware.brn or FPUPDATE.DAT from the card, then ${safeEjectInstruction(state.env.os_family).toLowerCase()}`,
       { showActions: false },
     );
   } catch (err) {
@@ -1144,7 +1144,7 @@ async function runCameraBackupDump({ useLinux5Fallback = false } = {}) {
       "backup-status",
       "ok",
       "Step 1 of 2 finished — backup files written to your camera's SD card",
-      "Wait 5 seconds, turn your X half off, unplug USB-C, move the SD card to your computer, and click '2. Verify SD Card & Save Backup .zip…' to verify and download your complete backup.",
+      "Wait about 30 seconds so the camera finishes saving all backup files to the card, then turn your X half off, unplug USB-C, move the SD card to your computer, and click '2. Verify SD Card & Save Backup .zip…' to verify and download your complete backup.",
       { showActions: false },
     );
   } catch (err) {
@@ -1262,6 +1262,22 @@ async function handleImportExistingBackupZip(file) {
 // =============================================================================
 // Step 4A: Install RAW + JPEG (Hard-Gated Path 2B + G6 Read-Back)
 // =============================================================================
+function requireExactSdFilename(file, expectedName) {
+  const actual = typeof file?.name === "string" ? file.name.trim() : "";
+  if (actual.toLowerCase() !== expectedName.toLowerCase()) {
+    const err = new Error(
+      `Selected file is named "${actual || "(unknown)"}", but the camera requires it to be named exactly "${expectedName}" at the top level of the SD card.`,
+    );
+    err.code = "E_SD_READBACK_MISMATCH";
+    err.customFriendly = {
+      code: "E_SD_READBACK_MISMATCH",
+      title: `Rename the file on your SD card to ${expectedName}`,
+      body: `The file you picked is not named ${expectedName} (browsers sometimes add "(1)" to repeated downloads). Rename it to exactly ${expectedName} at the top level of your SD card, then re-select it from the card to verify.`,
+    };
+    throw err;
+  }
+}
+
 async function handleStageInstallToSd() {
   if (!isInstallPrereqsMet() || !state.fwFile) return;
   state.stagedInstallBuild = null;
@@ -1270,20 +1286,19 @@ async function handleStageInstallToSd() {
   $("install-tech-wrap").hidden = true;
   updateWizardChrome();
 
+  const stagedFilename = state.constants.fpupdate_filename;
   try {
     let targetFileHandle = null;
     if (state.fsAccessAvailable) {
       const dirHandle = await pickSdDirectory("readwrite");
-      // Remove any old firmware.brn / FPUPDATE.DAT cleanly after verifying clean root and refresh
-      // `EnableTest.txt` so the camera enters USB service mode when re-inserted.
+      // Remove any old firmware.brn / FPUPDATE.DAT cleanly, assert clean root (zero recovery
+      // `firmware.brn` present), refresh `EnableTest.txt` for `[14] USB MODE` service access, and
+      // stage the Path 2B image as `D:\FPUPDATE.DAT` (consumed by `SET UP -> USER SETTING -> FIRMWARE`).
       await removeRootFilesCaseInsensitive(dirHandle, ["firmware.brn", "FPUPDATE.DAT"]);
       const entryNames = await listRootEntryNames(dirHandle);
       await state.worker.call("check_sd_root_clean", { entryNames });
       await prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p));
-      targetFileHandle = await getOrCreateFileAtRelPath(
-        dirHandle,
-        state.constants.recovery_brn_filename,
-      );
+      targetFileHandle = await getOrCreateFileAtRelPath(dirHandle, stagedFilename);
     }
 
     const res = await withCriticalOp(() =>
@@ -1304,7 +1319,7 @@ async function handleStageInstallToSd() {
       state.lastGate = "G6";
       state.lastGateOutcome = "pass";
       $("install-tech").textContent = [
-        `Staged file:        firmware.brn (${res.build.output_size.toLocaleString("en-US")} bytes)`,
+        `Staged file:        ${stagedFilename} (${res.build.output_size.toLocaleString("en-US")} bytes)`,
         `Read-back SHA-256:  ${res.readback.sha256_hex}`,
         `Modified bytes:     ${res.build.modified_byte_count} bytes vs. official Ver. 2.00 (all checksums verified)`,
       ].join("\n");
@@ -1312,17 +1327,17 @@ async function handleStageInstallToSd() {
       showCallout(
         "install-stage-status",
         "ok",
-        "Updated firmware written to SD card and verified byte-for-byte",
-        `${safeEjectInstruction(state.env.os_family)} Then insert the SD card into your X half, turn it on, connect USB-C, and complete the final power check below.`,
+        "Updated FPUPDATE.DAT written to SD card and verified byte-for-byte",
+        `${safeEjectInstruction(state.env.os_family)} Then follow the checklist below: insert the card (with at least 1 GB free), make sure Service Mode option 14 (USB MODE) is enabled, freshly turn your X half on normally without opening the FIRMWARE menu yet, and connect USB-C.`,
         { showActions: false },
       );
     } else if (res.downloadBlob) {
-      triggerBlobDownload(res.downloadBlob, state.constants.recovery_brn_filename);
+      triggerBlobDownload(res.downloadBlob, stagedFilename);
       showCallout(
         "install-stage-status",
         "warn",
-        "Copy firmware.brn to your SD card, then re-read it to verify",
-        "Place the downloaded firmware.brn at the top level of your prepared SD card, then click 'Re-read firmware.brn from SD card…' above so x.5 can verify every byte on the card before unlocking installation.",
+        `Copy ${stagedFilename} to your SD card, then re-read it to verify`,
+        `Place the downloaded ${stagedFilename} at the top level of your prepared SD card (named exactly ${stagedFilename}, with no firmware.brn on the card), then click 'Re-read ${stagedFilename} from SD card…' above so x.5 can verify every byte before unlocking Step 2.`,
         { showActions: false },
       );
     }
@@ -1340,7 +1355,9 @@ async function handleStageInstallToSd() {
 
 async function handleManualInstallReadback(file) {
   if (!file || !state.stagedInstallBuild) return;
+  state.stagedInstallReadback = null;
   try {
+    requireExactSdFilename(file, state.constants.fpupdate_filename);
     const res = await state.worker.call(
       "verify_brn_readback",
       {
@@ -1351,18 +1368,22 @@ async function handleManualInstallReadback(file) {
     );
     setProgress("install", false);
     state.stagedInstallReadback = res.readback;
+    state.lastGate = "G6";
+    state.lastGateOutcome = "pass";
     state.lastErrorCode = "NONE";
     showCallout(
       "install-stage-status",
       "ok",
-      "SD card copy verified byte-for-byte",
-      `${safeEjectInstruction(state.env.os_family)} Then insert the SD card into your X half, turn it on, connect USB-C, and complete the final power check below.`,
+      "SD card FPUPDATE.DAT verified byte-for-byte",
+      `${safeEjectInstruction(state.env.os_family)} Confirm no firmware.brn is on the card, then follow the checklist below: insert the card (with at least 1 GB free), ensure Service Mode option 14 (USB MODE) is enabled, freshly turn your X half on normally without opening the FIRMWARE menu yet, and connect USB-C.`,
       { showActions: false },
     );
     updateWizardChrome();
   } catch (err) {
     setProgress("install", false);
-    const friendly = recordError(err);
+    const friendly = err?.customFriendly
+      ? ((state.lastErrorCode = err.customFriendly.code), err.customFriendly)
+      : recordError(err);
     showCallout("install-stage-status", "err", friendly.title, friendly.body, {
       showActions: false,
     });
@@ -1401,7 +1422,7 @@ async function handleCommitInstallOnCamera() {
       gateErr.code = decision.error_code || "E_SD_READBACK_MISMATCH";
       throw gateErr;
     }
-    state.lastGate = "G7";
+    state.lastGate = "G8";
     state.lastGateOutcome = "pass";
     const plan = {
       poll_request: decision.poll_request,
@@ -1421,8 +1442,8 @@ async function handleCommitInstallOnCamera() {
     showCallout(
       "install-final-status",
       "ok",
-      "RAW + JPEG installation sent — wait for your camera to finish (~2 minutes)",
-      "Leave the camera untouched until it settles, then switch it off, unplug USB-C, and remove the temporary firmware.brn and EnableTest.txt files from your SD card before everyday shooting (use the cleanup button below). After turning your X half back on, every photo saves both your Fujifilm JPEG and a matching .RAW file ready for Step 5.",
+      "Camera unlocked for this power-on — now run the update in your camera menu",
+      "1) Unplug the USB-C cable while keeping your X half turned ON (do not power off and do not hold PLAY while powering on — turning it off clears this one-time unlock safely without changing anything). 2) On your camera, open MENU → SET UP → USER SETTING → FIRMWARE and confirm the update. 3) Leave the camera completely untouched (~90 seconds to 2 minutes) — do not touch the power switch, battery, or SD card until it finishes. 4) After it finishes, switch Service Mode option 14 (USB MODE) back to its factory default, power the camera off, remove FPUPDATE.DAT, EnableTest.txt, and X5_BACKUP from your SD card using the button below, then turn your X half on normally and take a test photo — every shot now saves your JPEG plus a matching .RAW file ready for Step 5.",
       { showActions: true },
     );
     updateWizardChrome();
@@ -1494,10 +1515,17 @@ async function handleStageFactoryRestore() {
   try {
     const dirHandle = await pickSdDirectory("readwrite");
     await withCriticalOp(async () => {
-      await removeRootFilesCaseInsensitive(dirHandle, ["firmware.brn", "EnableTest.txt"]);
+      await removeRootFilesCaseInsensitive(dirHandle, [
+        "firmware.brn",
+        "FPUPDATE.DAT",
+        "EnableTest.txt",
+      ]);
       const entryNames = await listRootEntryNames(dirHandle);
       await state.worker.call("check_sd_root_clean", { entryNames });
-      const targetFileHandle = await getOrCreateFileAtRelPath(dirHandle, "FPUPDATE.DAT");
+      const targetFileHandle = await getOrCreateFileAtRelPath(
+        dirHandle,
+        state.constants.fpupdate_filename,
+      );
       await state.worker.call(
         "stage_factory_restore",
         { file: state.fwFile, targetFileHandle },
@@ -1524,6 +1552,7 @@ async function handleStageFactoryRestore() {
 async function handleVerifyRestoreFileOnSd(file) {
   if (!file) return;
   try {
+    requireExactSdFilename(file, state.constants.fpupdate_filename);
     await state.worker.call(
       "verify_exact_readback",
       {
@@ -1544,7 +1573,9 @@ async function handleVerifyRestoreFileOnSd(file) {
     );
   } catch (err) {
     setProgress("restore", false);
-    const friendly = recordError(err);
+    const friendly = err?.customFriendly
+      ? ((state.lastErrorCode = err.customFriendly.code), err.customFriendly)
+      : recordError(err);
     showCallout("restore-status", "err", friendly.title, friendly.body, { showActions: true });
   }
 }
@@ -1622,6 +1653,7 @@ async function handleStageEmergencyRecovery(progressPrefix, statusBaseId) {
 async function handleVerifyEmergencyFile(file) {
   if (!file || !state.pendingEmergencyBuild) return;
   try {
+    requireExactSdFilename(file, state.constants.recovery_brn_filename);
     await state.worker.call(
       "verify_brn_readback",
       {
@@ -1645,7 +1677,9 @@ async function handleVerifyEmergencyFile(file) {
     updateWizardChrome();
   } catch (err) {
     setProgress("restore", false);
-    const friendly = recordError(err);
+    const friendly = err?.customFriendly
+      ? ((state.lastErrorCode = err.customFriendly.code), err.customFriendly)
+      : recordError(err);
     showCallout("restore-status", "err", friendly.title, friendly.body, { showActions: true });
   }
 }

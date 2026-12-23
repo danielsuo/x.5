@@ -908,8 +908,9 @@
             </li>
             <li>
               <span>
-                <strong>Move the SD card to your computer:</strong> Turn the camera off, unplug
-                USB-C, and insert the SD card into your computer's card reader.
+                <strong>Move the SD card to your computer:</strong> Wait about 30 seconds after the
+                green message so every file finishes saving, then turn the camera off, unplug USB-C,
+                and insert the SD card into your computer's card reader.
               </span>
             </li>
             <li>
@@ -1077,13 +1078,13 @@
                 1. Write &amp; Verify Updated Firmware on SD Card…
               </button>
               <button id="btn-verify-staged-brn" class="btn" type="button" hidden>
-                Re-read firmware.brn from SD card…
+                Re-read FPUPDATE.DAT from SD card…
               </button>
               <input
                 id="input-readback-brn"
                 class="sr-only"
                 type="file"
-                accept=".brn,.BRN,application/octet-stream"
+                accept=".dat,.DAT,application/octet-stream"
               />
             </div>
 
@@ -1104,29 +1105,52 @@
               </details>
             </div>
 
-            <!-- Final battery warning + explicit confirmation before sending install over USB -->
+            <!-- Final fresh-boot, USB MODE, and battery check before one-time USB update unlock -->
             <div id="install-commit-box" class="callout callout-warn" hidden>
-              <p class="callout-title">Final power &amp; battery check before installing</p>
-              <p>
-                Safely eject the SD card (with at least <strong>1 GB of extra free space</strong>),
-                insert it into your Fujifilm X half, freshly turn the camera on without taking a
-                photo first, and connect it over USB-C. Use a battery charged to
-                <strong>80% or higher</strong>. Once installation begins (~2 minutes),
-                <strong>do not turn off the camera, unplug USB-C, or remove the battery or SD
-                card</strong> until the camera finishes.
-              </p>
+              <p class="callout-title">Final checklist before unlocking the camera update</p>
+              <ol class="guide-steps">
+                <li>
+                  <span>
+                    <strong>Enable USB access from the normal menu (once):</strong> In Service Mode,
+                    enable option <strong>14 (USB MODE)</strong> if you have not already, then turn
+                    the camera off. (You'll switch it right back to its factory default when the
+                    update finishes.)
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <strong>Fresh normal power-on &amp; battery at 80%+:</strong> Insert the
+                    verified SD card (with at least <strong>1 GB of extra free space</strong>) and a
+                    battery at <strong>80% or higher</strong>, turn your X half on normally
+                    <strong>without opening MENU → SET UP → USER SETTING → FIRMWARE first</strong>
+                    (if you already opened it this session, power off and back on first), then
+                    connect USB-C and keep it connected for the brief unlock step below.
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <strong>Right after the unlock finishes:</strong> Unplug USB-C
+                    <strong>while keeping the camera ON</strong> (do not turn it off or hold
+                    <strong>PLAY</strong>), open
+                    <strong>MENU → SET UP → USER SETTING → FIRMWARE</strong> to start the ~2-minute
+                    update, and do not touch the power switch, battery, or SD card until it
+                    completes.
+                  </span>
+                </li>
+              </ol>
               <label class="check-row">
                 <input id="chk-battery-ready" type="checkbox" />
                 <span>
-                  My camera battery is at 80% or higher, I just freshly powered the camera on with
-                  the verified SD card (with extra free space), and I will not turn off the camera
-                  or remove the battery or SD card during the ~2-minute update.
+                  My camera battery is at 80% or higher, I just freshly powered the camera on
+                  normally (without opening the FIRMWARE menu yet) with the verified SD card and at
+                  least 1 GB free, and I will keep power uninterrupted throughout the ~2-minute
+                  update.
                 </span>
               </label>
               <div class="btn-row">
                 <button id="btn-install-connect" class="btn" type="button">Connect Camera</button>
                 <button id="btn-run-install" class="btn btn-primary" type="button" disabled>
-                  2. Install RAW + JPEG on Camera
+                  2. Unlock Camera for Update
                 </button>
               </div>
             </div>

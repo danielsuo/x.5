@@ -368,65 +368,70 @@ pub fn encode_opcode_list3_warp_rectilinear(params: &WarpRectilinearParams) -> R
 /// StdA (`CalibrationIlluminant1 = 17`, 2856 K) CIE XYZ -> X-HF1 linear camera matrix (`x 10000`),
 /// derived from the X half Ver.2.00 ISP linear color characterization (identical to in-camera `C2`).
 pub const COLOR_MATRIX1_STDA: [SRational; 9] = [
-    SRational::new(11234, 10000),
-    SRational::new(-4459, 10000),
-    SRational::new(-982, 10000),
-    SRational::new(-3246, 10000),
-    SRational::new(11526, 10000),
-    SRational::new(2016, 10000),
-    SRational::new(-228, 10000),
-    SRational::new(1131, 10000),
-    SRational::new(6233, 10000),
+    SRational::new(9534, 10000),
+    SRational::new(-2571, 10000),
+    SRational::new(-2395, 10000),
+    SRational::new(-7079, 10000),
+    SRational::new(17626, 10000),
+    SRational::new(422, 10000),
+    SRational::new(-1655, 10000),
+    SRational::new(2797, 10000),
+    SRational::new(5655, 10000),
 ];
 
 /// D65 (`CalibrationIlluminant2 = 21`, 6504 K) CIE XYZ -> X-HF1 linear camera matrix (`x 10000`),
 /// derived from the X half Ver.2.00 ISP linear color characterization (identical to in-camera `C2`).
 pub const COLOR_MATRIX2_D65: [SRational; 9] = [
-    SRational::new(9742, 10000),
+    SRational::new(6110, 10000),
+    SRational::new(-749, 10000),
+    SRational::new(-1132, 10000),
+    SRational::new(-5919, 10000),
+    SRational::new(15361, 10000),
+    SRational::new(243, 10000),
     SRational::new(-3582, 10000),
-    SRational::new(-891, 10000),
-    SRational::new(-3878, 10000),
-    SRational::new(11919, 10000),
-    SRational::new(2258, 10000),
-    SRational::new(-648, 10000),
-    SRational::new(1656, 10000),
-    SRational::new(5678, 10000),
+    SRational::new(5374, 10000),
+    SRational::new(3915, 10000),
 ];
 
 /// D50 `ForwardMatrix1` (`50964`) / `ForwardMatrix2` (`50965`): white-balanced linear camera RGB
-/// -> CIE XYZ D50 (row sums `[9642, 10000, 8249] / 10000 = D50`, 0.0 white-point error, median
-/// `ΔE00 = 0.0032`, identical to in-camera `C2`).
+/// -> CIE XYZ D50 (`M_sRGB->D50 * CCM_PROVIA`; row sums `[9642, 10000, 8249] / 10000 = D50`, 0.0
+/// white-point error, median `ΔE00 = 0.0032`, byte-identical to in-camera `C2`).
 pub const FORWARD_MATRIX_D50: [SRational; 9] = [
-    SRational::new(6838, 10000),
-    SRational::new(1509, 10000),
-    SRational::new(1295, 10000),
-    SRational::new(2415, 10000),
-    SRational::new(7794, 10000),
-    SRational::new(-209, 10000),
-    SRational::new(230, 10000),
-    SRational::new(-1889, 10000),
-    SRational::new(9908, 10000),
+    SRational::new(7372, 10000),
+    SRational::new(-421, 10000),
+    SRational::new(2691, 10000),
+    SRational::new(2832, 10000),
+    SRational::new(6350, 10000),
+    SRational::new(818, 10000),
+    SRational::new(2085, 10000),
+    SRational::new(-7058, 10000),
+    SRational::new(13222, 10000),
 ];
 
-/// Fallback D65 `AsShotNeutral` `[1/g_R, 1.0, 1/g_B]` matching X-HF1 D65 WB (`[504, 1000, 658]/1000`).
+/// Fallback D65 `AsShotNeutral` `[1/g_R, 1.0, 1/g_B]` matching X-HF1 6504 K WB locus
+/// (`[3825, 10000, 6232] / 10000`, byte-identical to in-camera `C2`).
 pub const DEFAULT_D65_AS_SHOT_NEUTRAL: [URational; 3] = [
-    URational::new(5040, 10000),
+    URational::new(3825, 10000),
     URational::new(10000, 10000),
-    URational::new(6580, 10000),
+    URational::new(6232, 10000),
 ];
 
 /// Embedded DNG 1.4 `ProfileName` (`50936` / `0xC6F8`) shared by in-camera and offline DNGs.
 pub const XHF1_DNG_PROFILE_NAME: &str = "Fujifilm X half";
 
-/// Map Fujifilm MakerNote `FilmMode` (`0x1401`) onto the canonical `AsShotProfileName` (`50934`)
-/// emitted by in-camera `v2.0.0-x.5.1` across X half's color Film Simulations.
+/// Map Fujifilm MakerNote `FilmMode` (`0x1401`, emitted by stock X-HF1 `0x40537784..0x405377e4`)
+/// onto the exact `AsShotProfileName` (`50934`) emitted by in-camera `v2.0.0-x.5.1` (`C2` + `C3b`).
+///
+/// X-HF1 color `FilmMode` encodings: `0x0000` PROVIA/Standard (`"Fujifilm X half"`),
+/// `0x0200` Velvia/Vivid, `0x0120` ASTIA/Soft, `0x0600` CLASSIC CHROME, `0x0B00` REALA ACE,
+/// `0x0800` CLASSIC Neg., `0x0A00` NOSTALGIC Neg., `0x0700` ETERNA/Cinema.
 pub const fn fuji_film_mode_profile_name(film_mode: u16) -> Option<&'static str> {
     match film_mode {
-        0x0000 => Some("Fujifilm X half - PROVIA/Standard"),
-        0x0100 | 0x0110 | 0x0130 => Some("Fujifilm X half - ASTIA/Soft"),
-        0x0120 | 0x0200 | 0x0300 => Some("Fujifilm X half - Velvia/Vivid"),
+        0x0000 => Some(XHF1_DNG_PROFILE_NAME),
+        0x0100 | 0x0110 | 0x0120 | 0x0130 => Some("Fujifilm X half - ASTIA/Soft"),
+        0x0200 | 0x0300 => Some("Fujifilm X half - Velvia/Vivid"),
         0x0600 => Some("Fujifilm X half - CLASSIC CHROME"),
-        0x0700 => Some("Fujifilm X half - ETERNA"),
+        0x0700 => Some("Fujifilm X half - ETERNA/Cinema"),
         0x0800 => Some("Fujifilm X half - CLASSIC Neg."),
         0x0A00 => Some("Fujifilm X half - NOSTALGIC Neg."),
         0x0B00 => Some("Fujifilm X half - REALA ACE"),
@@ -435,7 +440,7 @@ pub const fn fuji_film_mode_profile_name(film_mode: u16) -> Option<&'static str>
 }
 
 /// Map EXIF `FNumber` (`f/2.8..f/11`, 1/3-EV stops) onto X-HF1 `curAvEntry` (`0..=12`), matching
-/// firmware `LSC_GAIN = (85 - curAvEntry)%` (`0x401f3f1c`).
+/// firmware `LSC_GAIN = (85 - curAvEntry)%` (`0x401f3f10`).
 pub fn xhf1_av_entry_for_f_number(f_number: Option<f64>) -> u32 {
     const STOPS: [f64; 13] = [
         2.8, 3.2, 3.6, 4.0, 4.5, 5.0, 5.6, 6.4, 7.1, 8.0, 9.0, 10.0, 11.0,
@@ -457,7 +462,9 @@ pub fn xhf1_av_entry_for_f_number(f_number: Option<f64>) -> u32 {
 
 /// Encode `BOOTLIQ:LSCIQ1.BIN` (`80×60×4` `(4e,12m)` mini-float) into a `77,172`-byte big-endian
 /// DNG 1.4 `OpcodeList2` (`51009` / `0xC741`) with firmware radial aperture attenuation
-/// `S(x,y) = 1 - (1 - (85 - av_entry)/100) * r_norm^2` (`av_entry = 0..=12`, matching `C3b`).
+/// `q8 = ((85 - av_entry) * 256) / 100`, `S(x,y) = 1 - ((256 - q8)/256) * r_norm^2`,
+/// `gain = clamp(base_gain * S(x,y), 1.0, max_gain)` (`av_entry = 0..=12`, matching stock
+/// `0x40102f1c..0x40102f7c` and in-camera `C3b` within `<= 1 ULP`).
 pub fn encode_opcode_list2_bootliq_lsciq1(
     table: &LscTable,
     cfa: CfaPattern,
@@ -477,11 +484,8 @@ pub fn encode_opcode_list2_bootliq_lsciq1(
         DEFAULT_MAX_LSC_GAIN as f64
     };
     let av = av_entry.min(12);
-    // Firmware `LSC_GAIN` ratio quantized identically to `C3b`: `q8 = round(256*(85-av)/85)`.
-    const AP_Q8: [u32; 13] = [
-        256, 253, 250, 247, 244, 241, 238, 235, 232, 229, 226, 223, 220,
-    ];
-    let drop_frac = (256 - AP_Q8[av as usize]) as f64 / 256.0;
+    let q8 = ((85 - av) * 256) / 100;
+    let drop_frac = (256 - q8) as f64 / 256.0;
     let gw = table.grid_w as usize;
     let gh = table.grid_h as usize;
     let gxm = (gw - 1) as f64;
@@ -520,12 +524,8 @@ pub fn encode_opcode_list2_bootliq_lsciq1(
             for x in 0..gw {
                 let dx = 2.0 * (x as f64) - gxm;
                 let base_g = crate::fif1::decode_minifloat_4e12m(table.samples[y * gw + x][ch]);
-                let scale = if drop_frac == 0.0 {
-                    1.0
-                } else {
-                    1.0 - drop_frac * ((dx * dx + dy * dy) / r2_max)
-                };
-                let g = (1.0 + (base_g - 1.0) * scale).clamp(0.5, cap) as f32;
+                let scale = 1.0 - drop_frac * ((dx * dx + dy * dy) / r2_max);
+                let g = (base_g * scale).clamp(1.0, cap) as f32;
                 out.extend_from_slice(&g.to_be_bytes());
             }
         }

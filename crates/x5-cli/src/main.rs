@@ -32,7 +32,7 @@ use crate::usb_rusb::{RusbTransport, platform_permission_hint, scan_cameras};
 #[command(
     name = "x.5",
     version,
-    about = "Fujifilm X half (X-HF1) Ver.2.00 zero-teardown sidecar .RAW installer & offline raw2dng converter"
+    about = "Fujifilm X half (X-HF1) Ver.2.00 native in-camera DNG 1.4.0.0 installer & offline raw2dng converter"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -172,7 +172,7 @@ enum Commands {
         /// Confirm the camera was freshly cold-booted into `Clbt` mode without opening the FIRMWARE menu (Gate G8).
         #[arg(long)]
         confirm_fresh_boot: bool,
-        /// Built-in 4-byte patch profile (`p1` default; `p2` alternative).
+        /// Built-in DRAM CODE patch profile (`v1` unified default; `p1`/`p2` legacy diagnostic).
         #[arg(long, value_enum, default_value_t = CliPatchProfile::V1)]
         profile: CliPatchProfile,
         /// Expect optional `V0` ASCII sub-version digit bump `'6' -> '7'` at `fw+0x08fe46c0`.

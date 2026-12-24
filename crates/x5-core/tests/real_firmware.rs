@@ -121,7 +121,68 @@ fn real_ver200_verification_streaming_patches_recovery_and_fif1_dng() {
     assert_eq!(op2_f11.len(), 77_172);
     let g_corner_f28 = f32::from_be_bytes(op2_f28[96..100].try_into().unwrap());
     let g_corner_f11 = f32::from_be_bytes(op2_f11[96..100].try_into().unwrap());
+    assert!(
+        (g_corner_f28 - 3.390_136_7).abs() < 1e-4,
+        "unexpected f/2.8 corner gain {g_corner_f28} (expected ~3.3901 matching C3b q8=217)"
+    );
+    assert!(
+        (g_corner_f11 - 2.905_831_3).abs() < 1e-4,
+        "unexpected f/11 corner gain {g_corner_f11} (expected ~2.9058 matching C3b q8=186)"
+    );
     assert!(g_corner_f28 > g_corner_f11 && g_corner_f11 > 1.0);
+    // Exact parity against in-camera C3b fixed-point radial aperture model across all 13 apertures
+    // (13 * 4 * 60 * 80 = 249,600 IEEE-754 f32 GainMap entries, max_ulp <= 1).
+    const INV_AP_SCALE: u64 = 1_809_523_353; // round(2^52 / (256 * 9722))
+    let cfa_ch = [1usize, 0, 2, 3]; // Gr, R, B, Gb for CfaPattern::Grbg
+    for av in 0u32..=12 {
+        let op2 = encode_opcode_list2_bootliq_lsciq1(
+            &bootliq_arch.tables[0],
+            CfaPattern::Grbg,
+            4864,
+            3648,
+            av,
+            DEFAULT_MAX_LSC_GAIN,
+        )
+        .unwrap();
+        let q8 = ((85 - av) * 256) / 100;
+        let drop_q8 = (256 - q8) as u64;
+        for (p, &ch) in cfa_ch.iter().enumerate() {
+            let base = 4 + p * 19_292 + 92;
+            for y in 0usize..60 {
+                let dy = 2 * (y as i64) - 59;
+                for x in 0usize..80 {
+                    let dx = 2 * (x as i64) - 79;
+                    let idx = y * 80 + x;
+                    let u = bootliq_arch.tables[0].samples[idx][ch] as u32;
+                    let e = (u >> 12) & 0xF;
+                    let mant = 0x1000u64 | ((u & 0xFFF) as u64);
+                    let r2 = (dx * dx + dy * dy) as u64;
+                    let s_q20 = (1u64 << 20) - ((drop_q8 * r2 * INV_AP_SCALE) >> 32);
+                    let prod = mant * s_q20; // Q32 when e == 7
+                    let exp_unb = (e as i32) - 7;
+                    let c3b_bits: u32 = if (exp_unb == 0 && prod <= (1u64 << 32))
+                        || (exp_unb < 0 && (prod >> (-exp_unb)) <= (1u64 << 32))
+                    {
+                        0x3F80_0000
+                    } else {
+                        let lz = prod.leading_zeros() as i32;
+                        let msb = 63 - lz;
+                        let be = (127 + exp_unb + msb - 32) as u32;
+                        let frac = ((prod >> (msb - 23)) & 0x7F_FFFF) as u32;
+                        let rnd = ((prod >> (msb - 24)) & 1) as u32;
+                        ((be << 23) | frac) + rnd
+                    };
+                    let off = base + idx * 4;
+                    let rust_bits = u32::from_be_bytes(op2[off..off + 4].try_into().unwrap());
+                    let ulp = rust_bits.abs_diff(c3b_bits);
+                    assert!(
+                        ulp <= 1,
+                        "av={av} p={p} ({x},{y}): rust=0x{rust_bits:08x} c3b=0x{c3b_bits:08x} ulp={ulp}"
+                    );
+                }
+            }
+        }
+    }
     let op3_factory =
         encode_opcode_list3_warp_rectilinear(&WarpRectilinearParams::XHF1_FACTORY_LDC0_CA0)
             .expect("encode factory LDC0+CA0 WarpRectilinear");

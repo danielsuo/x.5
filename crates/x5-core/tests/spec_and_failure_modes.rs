@@ -2063,15 +2063,56 @@ fn firmware_registry_identify_streaming_and_support_issue_url() {
                 .unwrap(),
             CHECKSUM_V1_V7
         );
-        // D50 ForwardMatrix1/2 row sums exact: [9642, 10000, 8249] / 10000.
+        // D50 ForwardMatrix1/2 row sums exact: [9642, 10000, 8249] / 10000, and CM1, CM2, FM1/2,
+        // and fallback D65 AsShotNeutral match in-camera CAVE_C2_DNG14_TMPL byte-for-byte.
         let fm = FORWARD_MATRIX_D50;
         assert_eq!(fm[0].num + fm[1].num + fm[2].num, 9642);
         assert_eq!(fm[3].num + fm[4].num + fm[5].num, 10000);
         assert_eq!(fm[6].num + fm[7].num + fm[8].num, 8249);
+        let encode_srat = |m: &[x5_core::SRational; 9]| -> Vec<u8> {
+            let mut b = Vec::with_capacity(72);
+            for r in m {
+                b.extend_from_slice(&r.num.to_le_bytes());
+                b.extend_from_slice(&r.den.to_le_bytes());
+            }
+            b
+        };
+        let mut asn_bytes = Vec::with_capacity(24);
+        for r in &DEFAULT_D65_AS_SHOT_NEUTRAL {
+            asn_bytes.extend_from_slice(&r.num.to_le_bytes());
+            asn_bytes.extend_from_slice(&r.den.to_le_bytes());
+        }
         assert_eq!(
-            fuji_film_mode_profile_name(0x0600),
-            Some("Fujifilm X half - CLASSIC CHROME")
+            &CAVE_C2_DNG14_TMPL[732..804],
+            encode_srat(&COLOR_MATRIX1_STDA).as_slice()
         );
+        assert_eq!(
+            &CAVE_C2_DNG14_TMPL[804..876],
+            encode_srat(&COLOR_MATRIX2_D65).as_slice()
+        );
+        assert_eq!(&CAVE_C2_DNG14_TMPL[876..900], asn_bytes.as_slice());
+        assert_eq!(
+            &CAVE_C2_DNG14_TMPL[984..1056],
+            encode_srat(&FORWARD_MATRIX_D50).as_slice()
+        );
+        // All 8 X-HF1 color Film Simulation MakerNote 0x1401 encodings (0x40537784..0x405377e4).
+        for (code, expected) in [
+            (0x0000u16, "Fujifilm X half"),
+            (0x0200, "Fujifilm X half - Velvia/Vivid"),
+            (0x0120, "Fujifilm X half - ASTIA/Soft"),
+            (0x0600, "Fujifilm X half - CLASSIC CHROME"),
+            (0x0B00, "Fujifilm X half - REALA ACE"),
+            (0x0800, "Fujifilm X half - CLASSIC Neg."),
+            (0x0A00, "Fujifilm X half - NOSTALGIC Neg."),
+            (0x0700, "Fujifilm X half - ETERNA/Cinema"),
+        ] {
+            assert_eq!(
+                fuji_film_mode_profile_name(code),
+                Some(expected),
+                "0x{code:04x}"
+            );
+        }
+        assert_eq!(fuji_film_mode_profile_name(0xFFFF), None);
         assert_eq!(xhf1_av_entry_for_f_number(Some(2.8)), 0);
         assert_eq!(xhf1_av_entry_for_f_number(Some(5.6)), 6);
         assert_eq!(xhf1_av_entry_for_f_number(Some(11.0)), 12);

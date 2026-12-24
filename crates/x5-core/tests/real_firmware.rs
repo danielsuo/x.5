@@ -50,8 +50,34 @@ fn real_ver200_verification_streaming_patches_recovery_and_fif1_dng() {
     assert_eq!(expected_entry.stock_sha256, SHA256_STOCK_FPUPDATE_HEX);
     assert_eq!(
         expected_entry.supported_profiles,
-        vec![BuiltinPatchId::P1, BuiltinPatchId::P2]
+        vec![BuiltinPatchId::V1, BuiltinPatchId::P1, BuiltinPatchId::P2]
     );
+    // Unified v2.0.0-x.5.1 (V1 default, v6 + v7) end-to-end streaming patch & checksum closure.
+    for (bump, exp_ck, exp_dram, exp_brn) in [
+        (false, CHECKSUM_V1_V6, SHA256_DRAM_V1_V6, SHA256_BRN_V1_V6),
+        (true, CHECKSUM_V1_V7, SHA256_DRAM_V1_V7, SHA256_BRN_V1_V7),
+    ] {
+        let prof = PatchProfile::v1().with_version_bump(bump);
+        assert_eq!(prof.expected_brn_checksum().unwrap(), exp_ck);
+        let rcpt = build_patched_brn_streaming(
+            BufReader::new(File::open(&fw_path).unwrap()),
+            sink(),
+            &prof,
+        )
+        .expect("unified v1 streaming brn patch");
+        assert_eq!(rcpt.output_size, BRN_SIZE);
+        assert_eq!(rcpt.brn_checksum, exp_ck);
+        assert_eq!(rcpt.output_sum_u32, 0);
+        assert_eq!(rcpt.output_isp_sha256, SHA256_STOCK_ISP);
+        assert_eq!(rcpt.output_dram_sha256, exp_dram);
+        assert_eq!(rcpt.output_brn_sha256, exp_brn);
+    }
+    // Single-bit corruption inside unused C3 cave tail must fail closed with PatchWordMismatch.
+    let mut bad_cave = std::fs::read(&fw_path).unwrap();
+    bad_cave[0x09ab_df00] ^= 0x80;
+    let err = build_patched_brn_streaming(Cursor::new(&bad_cave), sink(), &PatchProfile::v1())
+        .expect_err("dirty C3 spare word must fail closed");
+    assert!(matches!(err, x5_core::X5Error::PatchWordMismatch { .. }));
     assert_eq!(
         FirmwareRegistry::builtin().latest_for_fuji_version("2.0.0"),
         Some(&expected_entry)

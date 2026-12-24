@@ -2006,7 +2006,7 @@ fn firmware_registry_identify_streaming_and_support_issue_url() {
     assert_eq!(v200.size_bytes, FPUPDATE_SIZE);
     assert_eq!(
         v200.supported_profiles,
-        vec![BuiltinPatchId::P1, BuiltinPatchId::P2]
+        vec![BuiltinPatchId::V1, BuiltinPatchId::P1, BuiltinPatchId::P2]
     );
     assert_eq!(builtin.latest_for_fuji_version("2.0.0"), Some(v200));
     assert_eq!(builtin.latest_for_fuji_version("v2.0.0"), Some(v200));

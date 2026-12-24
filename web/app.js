@@ -607,11 +607,11 @@ function applyReadyModeConfig() {
 
   if (native) {
     $("ready-figure-caption").textContent =
-      "Choose IMAGE SIZE → L+RAW (or L / S for JPEG-only). The live-view RAW badge confirms each shot writes a paired .JPG and calibrated Adobe DNG 1.4.";
+      "Choose IMAGE SIZE → L+RAW (or L / M / S for JPEG-only). The live-view RAW badge confirms each shot writes a paired .JPG and calibrated Adobe DNG 1.4.";
     $("ready-spec-optics").textContent =
-      "Factory LENIQ.BIN rectilinear distortion and lateral chromatic aberration embedded non-destructively in DNG OpcodeList3.";
+      "Factory FUJINON 10.8mm f/2.8 rectilinear distortion and lateral chromatic aberration embedded non-destructively in DNG OpcodeList3.";
     $("ready-spec-color").textContent =
-      "Fujifilm dual-illuminant color matrices, exposure EXIF, and active Film Simulation and recipe profile metadata embedded non-destructively.";
+      "Fujifilm dual-illuminant color and D50 forward matrices, live white balance and exposure EXIF, and active Film Simulation profile (AsShotProfileName) embedded non-destructively.";
   }
 }
 
@@ -959,6 +959,11 @@ async function handlePrepareSdClick({ cleanExisting = false } = {}) {
         ? state.pendingDirtySdHandle
         : await pickSdDirectory("readwrite");
 
+    if (cleanExisting && state.pendingDirtySdHandle) {
+      state.sdPrepared = false;
+      state.stagedInstallBuild = null;
+      state.stagedInstallReadback = null;
+    }
     const res = await stageHelpersAndPatchedFirmware(dirHandle, "sd", { cleanExisting });
     setProgress("sd", false);
 
@@ -1122,6 +1127,9 @@ async function handleRestageSdInStep2() {
   }
   try {
     const dirHandle = await pickSdDirectory("readwrite");
+    state.sdPrepared = false;
+    state.stagedInstallBuild = null;
+    state.stagedInstallReadback = null;
     const res = await stageHelpersAndPatchedFirmware(dirHandle, "install", { cleanExisting: true });
     setProgress("install", false);
     state.sdPrepared = true;

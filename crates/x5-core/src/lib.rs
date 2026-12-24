@@ -13,6 +13,7 @@ pub mod exif;
 pub mod fif1;
 pub mod firmware;
 pub mod installer;
+pub mod patch_v1;
 pub mod registry;
 pub mod usb;
 pub mod zip;

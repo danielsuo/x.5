@@ -563,7 +563,7 @@ pub fn execute_tier0_trial<T: UsbTransport>(
         ControlTransportKind::ApiTest => {
             let mut session = CommandSession::open_apitest(transport)?;
             for cmd in &cmds {
-                let policy = if cmd.as_str() == "snap" {
+                let policy = if cmd.as_str() == "snap cap" {
                     PollPolicy::LONG_IO
                 } else {
                     config.poll_policy

@@ -138,7 +138,7 @@ enum Commands {
         #[arg(long)]
         sentinel_only: bool,
         /// Built-in 4-byte patch profile (`p1` default `0x4012c31c`; `p2` alt `0x405196dc`).
-        #[arg(long, value_enum, default_value_t = CliPatchProfile::P1)]
+        #[arg(long, value_enum, default_value_t = CliPatchProfile::V1)]
         profile: CliPatchProfile,
         /// Apply optional `V0` ASCII sub-version digit bump `'6' -> '7'` at `fw+0x08fe46c0` (`2.00` -> `2.01`).
         #[arg(long)]
@@ -173,7 +173,7 @@ enum Commands {
         #[arg(long)]
         confirm_fresh_boot: bool,
         /// Built-in 4-byte patch profile (`p1` default; `p2` alternative).
-        #[arg(long, value_enum, default_value_t = CliPatchProfile::P1)]
+        #[arg(long, value_enum, default_value_t = CliPatchProfile::V1)]
         profile: CliPatchProfile,
         /// Expect optional `V0` ASCII sub-version digit bump `'6' -> '7'` at `fw+0x08fe46c0`.
         #[arg(long)]
@@ -293,6 +293,7 @@ impl From<CliLinuxBridge> for LinuxRootBridge {
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
 enum CliPatchProfile {
+    V1,
     P1,
     P2,
 }
@@ -300,6 +301,7 @@ enum CliPatchProfile {
 impl CliPatchProfile {
     fn into_profile(self, bump_subversion: bool) -> PatchProfile {
         match self {
+            Self::V1 => PatchProfile::v1().with_version_bump(bump_subversion),
             Self::P1 => PatchProfile::p1().with_version_bump(bump_subversion),
             Self::P2 => PatchProfile::p2().with_version_bump(bump_subversion),
         }

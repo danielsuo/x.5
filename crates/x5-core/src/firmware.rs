@@ -12,6 +12,7 @@ use sha2::{Digest, Sha256};
 use crate::constants::*;
 use crate::error::{Result, X5Error};
 use crate::fif1::{ColdBinInfo, LeniqArchive, LscArchive};
+use crate::patch_v1::{CaveZeroSpan, V1_CAVE_SPANS, v1_word_patches};
 
 // ---------------------------------------------------------------------------
 // Streaming additive-zero `u32` LE checksum (`fw+0x1fc`, SPEC.md §4.4)
@@ -150,15 +151,21 @@ impl WordPatch {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum BuiltinPatchId {
-    /// Recommended default: 1-nibble/4-byte change in `snapCfgInit` (`0x4012c31c`).
+    /// Unified `v2.0.0-x.5.1` release patch (17 `DRAM CODE` hunks: 4-row `IMAGE SIZE` `L`/`M`/`S`/
+    /// `L+RAW`, persistent `UISETUPO` setting, Main-LCD `RAW` badge, and zero-copy native in-camera
+    /// DNG 1.4.0.0 with factory `OpcodeList2` `GainMap`, `OpcodeList3` `WarpRectilinear`,
+    /// dual-illuminant color profile, live EXIF/WB, and active Film Simulation `AsShotProfileName`).
+    V1,
+    /// Legacy diagnostic single-word patch in `snapCfgInit` (`0x4012c31c`).
     P1,
-    /// Alternative main-`.RAW`-only patch in `cdspSnapRawCbProcess` (`0x40195004`).
+    /// Legacy diagnostic main-`.RAW`-only patch in `cdspSnapRawCbProcess` (`0x40195004`).
     P2,
 }
 
 impl BuiltinPatchId {
     pub const fn as_str(self) -> &'static str {
         match self {
+            Self::V1 => "v1",
             Self::P1 => "p1",
             Self::P2 => "p2",
         }
@@ -182,12 +189,27 @@ pub struct PatchProfile {
 
 impl Default for PatchProfile {
     fn default() -> Self {
-        Self::p1()
+        Self::v1()
     }
 }
 
 impl PatchProfile {
-    /// Recommended `Patch P1`: `snapCfgInit` `VA 0x4012c31c` (`0xe58130ec -> 0xe581c0ec`).
+    /// Unified `v2.0.0-x.5.1` (`V1`, default release): 4-row `IMAGE SIZE` (`L`, `M`, `S`, `L+RAW`),
+    /// Main-LCD `RAW` badge, and zero-copy native in-camera DNG 1.4.0.0 (`DSCFxxxx.DNG`) with
+    /// factory `OpcodeList2` `GainMap`, `OpcodeList3` `WarpRectilinear`, dual-illuminant color
+    /// matrices, and active Film Simulation `AsShotProfileName` (`17` `DRAM CODE` hunks, `0` B in
+    /// Stage-1 `ISP` / `DRAMPAR` / `HDR3` / `RES`).
+    pub fn v1() -> Self {
+        Self {
+            id: "v1".to_string(),
+            summary: "Unified v2.0.0-x.5.1 (L+RAW menu + HUD RAW badge + native in-camera DNG 1.4 with factory lens & color metadata)".to_string(),
+            builtin: Some(BuiltinPatchId::V1),
+            edits: v1_word_patches(),
+            bump_subversion: false,
+        }
+    }
+
+    /// Legacy diagnostic `Patch P1`: `snapCfgInit` `VA 0x4012c31c` (`0xe58130ec -> 0xe581c0ec`).
     pub fn p1() -> Self {
         Self {
             id: "p1".to_string(),
@@ -368,6 +390,8 @@ impl PatchProfile {
     /// Locked `DRAM CODE` SHA-256 digest for built-in canonical profiles (`SPEC.md` §4.4).
     pub const fn expected_dram_sha256(&self) -> Option<[u8; 32]> {
         match (self.builtin, self.bump_subversion) {
+            (Some(BuiltinPatchId::V1), false) => Some(SHA256_DRAM_V1_V6),
+            (Some(BuiltinPatchId::V1), true) => Some(SHA256_DRAM_V1_V7),
             (Some(BuiltinPatchId::P1), false) => Some(SHA256_DRAM_P1_V6),
             (Some(BuiltinPatchId::P1), true) => Some(SHA256_DRAM_P1_V7),
             (Some(BuiltinPatchId::P2), false) => Some(SHA256_DRAM_P2_V6),
@@ -379,11 +403,21 @@ impl PatchProfile {
     /// Locked full patched `.brn` (`165,794,154` B) SHA-256 digest for built-in profiles.
     pub const fn expected_brn_sha256(&self) -> Option<[u8; 32]> {
         match (self.builtin, self.bump_subversion) {
+            (Some(BuiltinPatchId::V1), false) => Some(SHA256_BRN_V1_V6),
+            (Some(BuiltinPatchId::V1), true) => Some(SHA256_BRN_V1_V7),
             (Some(BuiltinPatchId::P1), false) => Some(SHA256_BRN_P1_V6),
             (Some(BuiltinPatchId::P1), true) => Some(SHA256_BRN_P1_V7),
             (Some(BuiltinPatchId::P2), false) => Some(SHA256_BRN_P2_V6),
             (Some(BuiltinPatchId::P2), true) => Some(SHA256_BRN_P2_V7),
             (None, _) => None,
+        }
+    }
+
+    /// Full `DRAM CODE` zero-cave spans whose every 4-byte word must be `0x0000_0000` in stock.
+    pub const fn stock_zero_spans(&self) -> &'static [CaveZeroSpan] {
+        match self.builtin {
+            Some(BuiltinPatchId::V1) => &V1_CAVE_SPANS,
+            _ => &[],
         }
     }
 }
@@ -1139,28 +1173,67 @@ pub struct StreamingBrnPatcher {
     engine: PatchEngine,
 }
 
-impl StreamingBrnPatcher {
-    /// Create a streaming Path 2B patcher locked to official `X-HF1` `Ver.2.00` `FPUPDATE.DAT`.
-    pub fn new(profile: &PatchProfile) -> Result<Self> {
-        let edits = profile.validate()?;
-        let new_checksum = profile.expected_brn_checksum()?;
-        let mut planned = Vec::with_capacity(1 + edits.len());
-        if new_checksum != STOCK_BRN_CHECKSUM {
-            planned.push(PlannedWordEdit {
-                fw_offset: BRN_CHECKSUM_OFFSET,
-                va: None,
-                expected: STOCK_BRN_CHECKSUM,
-                replacement: new_checksum,
-            });
-        }
-        for e in &edits {
+fn plan_profile_word_edits(profile: &PatchProfile) -> Result<(u32, Vec<PlannedWordEdit>)> {
+    let edits = profile.validate()?;
+    let new_checksum = profile.expected_brn_checksum()?;
+    let zero_spans = profile.stock_zero_spans();
+    let cave_words: usize = zero_spans.iter().map(|s| s.len / 4).sum();
+    let mut planned = Vec::with_capacity(1 + edits.len() + cave_words);
+    if new_checksum != STOCK_BRN_CHECKSUM {
+        planned.push(PlannedWordEdit {
+            fw_offset: BRN_CHECKSUM_OFFSET,
+            va: None,
+            expected: STOCK_BRN_CHECKSUM,
+            replacement: new_checksum,
+        });
+    }
+    let mut edit_idx = 0usize;
+    let mut span_idx = 0usize;
+    let mut span_va = zero_spans.first().map_or(u32::MAX, |s| s.va);
+    while edit_idx < edits.len() || span_idx < zero_spans.len() {
+        let next_edit_va = edits.get(edit_idx).map_or(u32::MAX, |e| e.va);
+        let next_span_va = if span_idx < zero_spans.len() {
+            span_va
+        } else {
+            u32::MAX
+        };
+        if next_edit_va <= next_span_va {
+            let e = &edits[edit_idx];
             planned.push(PlannedWordEdit {
                 fw_offset: DRAM_CODE_OFFSET + (e.va - DRAM_LOAD_BASE_VA) as u64,
                 va: Some(e.va),
                 expected: e.expected_stock,
                 replacement: e.patched,
             });
+            edit_idx += 1;
+            if next_edit_va == next_span_va {
+                span_va += 4;
+                if span_va >= zero_spans[span_idx].end_va() {
+                    span_idx += 1;
+                    span_va = zero_spans.get(span_idx).map_or(u32::MAX, |s| s.va);
+                }
+            }
+        } else {
+            planned.push(PlannedWordEdit {
+                fw_offset: DRAM_CODE_OFFSET + (next_span_va - DRAM_LOAD_BASE_VA) as u64,
+                va: Some(next_span_va),
+                expected: 0,
+                replacement: 0,
+            });
+            span_va += 4;
+            if span_va >= zero_spans[span_idx].end_va() {
+                span_idx += 1;
+                span_va = zero_spans.get(span_idx).map_or(u32::MAX, |s| s.va);
+            }
         }
+    }
+    Ok((new_checksum, planned))
+}
+
+impl StreamingBrnPatcher {
+    /// Create a streaming Path 2B patcher locked to official `X-HF1` `Ver.2.00` `FPUPDATE.DAT`.
+    pub fn new(profile: &PatchProfile) -> Result<Self> {
+        let (new_checksum, planned) = plan_profile_word_edits(profile)?;
         let spec = ContainerSpec::ver200_patched(
             profile.expected_dram_sha256(),
             profile.expected_brn_sha256(),
@@ -1507,7 +1580,12 @@ impl PatchEngine {
                 self.edits.len()
             )));
         }
-        let expected_offsets: Vec<u64> = self.edits.iter().map(|e| e.fw_offset).collect();
+        let expected_offsets: Vec<u64> = self
+            .edits
+            .iter()
+            .filter(|e| e.expected != e.replacement)
+            .map(|e| e.fw_offset)
+            .collect();
         if self.modified_fw_offsets != expected_offsets {
             return Err(X5Error::PatchDiffViolation(format!(
                 "modified offsets {:x?} != allowlisted {:x?}",
@@ -1607,25 +1685,7 @@ pub fn build_patched_dram_streaming<R: Read, W: Write>(
     mut writer: W,
     profile: &PatchProfile,
 ) -> Result<PatchedDramReceipt> {
-    let edits = profile.validate()?;
-    let new_checksum = profile.expected_brn_checksum()?;
-    let mut planned = Vec::with_capacity(1 + edits.len());
-    if new_checksum != STOCK_BRN_CHECKSUM {
-        planned.push(PlannedWordEdit {
-            fw_offset: BRN_CHECKSUM_OFFSET,
-            va: None,
-            expected: STOCK_BRN_CHECKSUM,
-            replacement: new_checksum,
-        });
-    }
-    for e in &edits {
-        planned.push(PlannedWordEdit {
-            fw_offset: DRAM_CODE_OFFSET + (e.va - DRAM_LOAD_BASE_VA) as u64,
-            va: Some(e.va),
-            expected: e.expected_stock,
-            replacement: e.patched,
-        });
-    }
+    let (new_checksum, planned) = plan_profile_word_edits(profile)?;
     let spec = ContainerSpec::ver200_patched(
         profile.expected_dram_sha256(),
         profile.expected_brn_sha256(),

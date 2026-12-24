@@ -71,7 +71,7 @@ impl FirmwareSupportEntry {
             x5_release_tag: X5_RELEASE_TAG_V200.to_string(),
             size_bytes: FPUPDATE_SIZE,
             stock_sha256: SHA256_STOCK_FPUPDATE_HEX.to_string(),
-            supported_profiles: vec![BuiltinPatchId::P1, BuiltinPatchId::P2],
+            supported_profiles: vec![BuiltinPatchId::V1, BuiltinPatchId::P1, BuiltinPatchId::P2],
         }
     }
 

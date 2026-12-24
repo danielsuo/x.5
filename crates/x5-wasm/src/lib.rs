@@ -449,7 +449,7 @@ struct PatchedBrnReceiptView {
     modified_byte_count: usize,
 }
 
-/// Constant-memory streaming Path 2B `Patch P1` `.brn` builder (`165,794,154` B, `G1`/`G5`/`I1`/`I4`).
+/// Constant-memory streaming Path 2B unified `v2.0.0-x.5.1` (`V1`) `.brn` builder (`165,794,154` B, `G1`/`G5`/`I1`/`I4`).
 #[wasm_bindgen]
 pub struct WasmBrnPatcher {
     inner: Option<StreamingBrnPatcher>,
@@ -457,10 +457,10 @@ pub struct WasmBrnPatcher {
 
 #[wasm_bindgen]
 impl WasmBrnPatcher {
-    /// Create a Path 2B streaming patcher for canonical `Patch P1` (`SPEC.md` §4.3.3, §8.4).
+    /// Create a Path 2B streaming patcher for canonical unified `v2.0.0-x.5.1` (`PatchProfile::v1()`).
     #[wasm_bindgen(constructor)]
     pub fn new(bump_subversion: bool) -> Result<Self, JsError> {
-        let profile = PatchProfile::p1().with_version_bump(bump_subversion);
+        let profile = PatchProfile::v1().with_version_bump(bump_subversion);
         let inner = StreamingBrnPatcher::new(&profile).map_err(js_err)?;
         Ok(Self { inner: Some(inner) })
     }
@@ -1094,7 +1094,7 @@ pub fn evaluate_and_plan_path_2b_json(request_json: &str) -> Result<String, JsEr
             });
         }
     };
-    let profile = PatchProfile::p1().with_version_bump(req.bump_subversion);
+    let profile = PatchProfile::v1().with_version_bump(req.bump_subversion);
     let staged = StagedInstallArtifact::Path2b {
         build: req.patched_build,
         sd_readback: req.sd_readback,
@@ -2711,7 +2711,7 @@ mod tests {
         let mut patcher = WasmBrnPatcher::new(false).unwrap();
         let mut rec_builder = WasmRecoveryBrnBuilder::new();
         let mut p1_rb =
-            WasmBrnReadbackVerifier::new(x5_core::constants::SHA256_BRN_P1_V6_HEX).unwrap();
+            WasmBrnReadbackVerifier::new(x5_core::constants::SHA256_BRN_V1_V6_HEX).unwrap();
         let mut rec_rb = WasmBrnReadbackVerifier::new(SHA256_STOCK_BRN_HEX).unwrap();
         let mut exact_rb =
             WasmExactReadbackVerifier::new(FPUPDATE_SIZE, SHA256_STOCK_FPUPDATE_HEX).unwrap();
@@ -2737,7 +2737,15 @@ mod tests {
         let p_rec: serde_json::Value = serde_json::from_str(&p_fin.receipt_json()).unwrap();
         let p_rb_rec: serde_json::Value = serde_json::from_str(&p1_rb.finish().unwrap()).unwrap();
         assert_eq!(p_rec["output_size"], BRN_SIZE);
-        assert_eq!(p_rec["brn_checksum"], 0x03B1_D3C0u32);
+        assert_eq!(p_rec["brn_checksum"], x5_core::constants::CHECKSUM_V1_V6);
+        assert_eq!(
+            p_rec["output_brn_sha256_hex"],
+            x5_core::constants::SHA256_BRN_V1_V6_HEX
+        );
+        assert_eq!(
+            p_rec["output_dram_sha256_hex"],
+            x5_core::constants::SHA256_DRAM_V1_V6_HEX
+        );
         assert_eq!(p_rec["output_sum_u32"], 0);
 
         let r_fin = rec_builder.finish().unwrap();

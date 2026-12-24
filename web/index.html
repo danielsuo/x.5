@@ -842,7 +842,7 @@
                 viewBox="0 0 600 184"
                 fill="none"
                 role="img"
-                aria-label="X half IMAGE SIZE options (L+RAW, L, S), live-view RAW indicator, and non-destructive Adobe DNG 1.4 output structure."
+                aria-label="X half IMAGE SIZE options (L, M, S, L+RAW), live-view RAW indicator, and non-destructive Adobe DNG 1.4 output structure."
               >
                 <!-- Left: IMAGE SIZE menu card -->
                 <rect
@@ -873,9 +873,18 @@
                   stroke-width="1"
                   stroke-opacity="0.16"
                 />
+                <text x="42" y="72" fill="currentColor" fill-opacity="0.7" font-size="11">
+                  L
+                </text>
+                <text x="42" y="94" fill="currentColor" fill-opacity="0.7" font-size="11">
+                  M
+                </text>
+                <text x="42" y="116" fill="currentColor" fill-opacity="0.7" font-size="11">
+                  S
+                </text>
                 <rect
                   x="30"
-                  y="62"
+                  y="128"
                   width="142"
                   height="26"
                   rx="4"
@@ -883,16 +892,10 @@
                   stroke="#b83a14"
                   stroke-width="1.2"
                 />
-                <text x="42" y="79" fill="#b83a14" font-size="11" font-weight="650">
+                <text x="42" y="145" fill="#b83a14" font-size="11" font-weight="650">
                   L + RAW
                 </text>
-                <circle cx="158" cy="75" r="3" fill="#b83a14" />
-                <text x="42" y="109" fill="currentColor" fill-opacity="0.7" font-size="11">
-                  L
-                </text>
-                <text x="42" y="135" fill="currentColor" fill-opacity="0.7" font-size="11">
-                  S
-                </text>
+                <circle cx="158" cy="141" r="3" fill="#b83a14" />
 
                 <!-- Center: X half 3:4 vertical live-view screen with RAW badge -->
                 <rect
@@ -1072,8 +1075,8 @@
                 <li>
                   <span>
                     <strong>Select <code>IMAGE SIZE → L+RAW</code></strong> in your camera's
-                    shooting menu (or switch back to <code>L</code> or <code>S</code> anytime for
-                    JPEG-only).
+                    shooting menu (or switch back to <code>L</code>, <code>M</code>, or
+                    <code>S</code> anytime for JPEG-only).
                   </span>
                 </li>
                 <li>
@@ -1109,10 +1112,11 @@
                 </dd>
               </div>
               <div class="spec-row">
-                <dt>Per-camera shading</dt>
+                <dt>Lens shading</dt>
                 <dd>
-                  Your X half's own factory <code>LSCIQ.BIN</code> vignetting and color-shading map
-                  embedded as a reversible DNG <code>GainMap</code> (<code>OpcodeList2</code>).
+                  Factory <code>80×60×4</code> vignetting and color-shading map scaled to your shot's
+                  live aperture (<code>f/2.8</code>–<code>f/11</code>), embedded as a reversible DNG
+                  <code>GainMap</code> (<code>OpcodeList2</code>).
                 </dd>
               </div>
               <div class="spec-row">
@@ -1474,6 +1478,8 @@
           </li>
           <li><span>DNG-only capture mode</span></li>
           <li><span>Film Camera Mode RAW negatives</span></li>
+          <li><span>Snap Focus distance presets (Ricoh GR–style zero-hunt street focus)</span></li>
+          <li><span>Custom dial &amp; frame-advance lever remapping</span></li>
           <li><span>Custom Kelvin WB &amp; live-view HUD overlays</span></li>
           <li><span>On-camera Wi-Fi <code>.DNG</code> transfer</span></li>
           <li><span>Windows support</span></li>

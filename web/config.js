@@ -14,8 +14,9 @@ export const SITE_CONFIG = Object.freeze({
     "https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/",
   appVersion: "v2.0.0-x.5.1",
   gitCommit: "dev",
-  // Flip to `true` once in-camera `IMAGE SIZE -> L+RAW / L / S` + native `.DNG` patch is promoted in `x5-core`.
-  nativeInCameraDng: false,
+  // Unified v2.0.0-x.5.1 ships 4-row `IMAGE SIZE -> L / M / S / L+RAW`, live-view `RAW` badge,
+  // and zero-copy native in-camera DNG 1.4.0.0 (`DSCFxxxx.DNG`) with factory lens & color metadata.
+  nativeInCameraDng: true,
   feedback: Object.freeze({
     fallbackUrl: "",
   }),

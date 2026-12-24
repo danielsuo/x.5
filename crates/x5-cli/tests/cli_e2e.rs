@@ -309,7 +309,7 @@ fn cli_real_firmware_end_to_end_when_env_set() {
     assert_eq!(id_json["result"]["stock_sha256"], SHA256_STOCK_FPUPDATE_HEX);
     assert_eq!(
         id_json["result"]["supported_profiles"],
-        serde_json::json!(["p1", "p2"])
+        serde_json::json!(["v1", "p1", "p2"])
     );
     assert!(id_json.get("firmware_support_issue_url").is_none());
 

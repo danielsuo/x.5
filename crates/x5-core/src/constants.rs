@@ -148,6 +148,19 @@ pub const SHA256_TEMPLATE_LSCIQ_HEX: &str =
 pub const SHA256_TEMPLATE_LENIQ_HEX: &str =
     "4e309b56022e0217832d6943ec375006a4a3c79541faaed6eed6bc0588ed465a";
 
+pub const SHA256_DRAM_V1_V6_HEX: &str =
+    "a52861db5815e0c81b480d69958f61f3477e8389062aee4fb8360f915d7c1821";
+pub const SHA256_DRAM_V1_V7_HEX: &str =
+    "7d38bbaf67423b92f727e83d0489b0470221dd29f8b0d5957f5f5b0375dda2e5";
+pub const SHA256_BRN_V1_V6_HEX: &str =
+    "996cc1a7ff8197fa88758a0de305338f085bd5d20f33bb68b5008ae945fefadf";
+pub const SHA256_BRN_V1_V7_HEX: &str =
+    "2aab7a69c69951e2918c13b85a7eecff4eb05eb5a6a2f6d2b94e47ed797d82d0";
+pub const SHA256_FPUPDATE_V1_V6_HEX: &str =
+    "73b88bb20d50d9d0a4202bdd035b5b1a5ec6952860e88ecf7a86905151c4e16a";
+pub const SHA256_FPUPDATE_V1_V7_HEX: &str =
+    "2591fad61815c727271c3cbf0b7ed6d17580f163c3271a8e990a317bbde30bb5";
+
 pub const SHA256_DRAM_P1_V6_HEX: &str =
     "2c02b71322be2f1dd147ae74b07af05d2b4ba162b417c446a5798532e07d805d";
 pub const SHA256_DRAM_P1_V7_HEX: &str =
@@ -174,6 +187,28 @@ pub const SHA256_STOCK_SQUASHFS: [u8; 32] = decode_sha256_const(SHA256_STOCK_SQU
 pub const SHA256_STOCK_DRAM_CODE: [u8; 32] = decode_sha256_const(SHA256_STOCK_DRAM_CODE_HEX);
 pub const SHA256_TEMPLATE_LSCIQ: [u8; 32] = decode_sha256_const(SHA256_TEMPLATE_LSCIQ_HEX);
 pub const SHA256_TEMPLATE_LENIQ: [u8; 32] = decode_sha256_const(SHA256_TEMPLATE_LENIQ_HEX);
+
+pub const SHA256_DRAM_V1_V6: [u8; 32] = decode_sha256_const(SHA256_DRAM_V1_V6_HEX);
+pub const SHA256_DRAM_V1_V7: [u8; 32] = decode_sha256_const(SHA256_DRAM_V1_V7_HEX);
+pub const SHA256_BRN_V1_V6: [u8; 32] = decode_sha256_const(SHA256_BRN_V1_V6_HEX);
+pub const SHA256_BRN_V1_V7: [u8; 32] = decode_sha256_const(SHA256_BRN_V1_V7_HEX);
+pub const SHA256_FPUPDATE_V1_V6: [u8; 32] = decode_sha256_const(SHA256_FPUPDATE_V1_V6_HEX);
+pub const SHA256_FPUPDATE_V1_V7: [u8; 32] = decode_sha256_const(SHA256_FPUPDATE_V1_V7_HEX);
+
+/// Rebalanced `fw+0x1fc` BRN checksum for unified `v2.0.0-x.5.1` (`V1`, default).
+pub const CHECKSUM_V1_V6: u32 = 0x5CA9_0D09;
+/// Rebalanced `fw+0x1fc` BRN checksum for unified `v2.0.0-x.5.1` (`V1 + V0` `v7` bump).
+pub const CHECKSUM_V1_V7: u32 = 0x5CA9_0D08;
+
+/// Resident ROMFS `BOOTLIQ:LSCIQ1.BIN` inside `DRAM CODE` (`PAR0`/`DAT0` `80×60×4` LSC table).
+pub const BOOTLIQ_LSCIQ1_DRAM_OFFSET: u64 = 0x00A6_4080;
+pub const BOOTLIQ_LSCIQ1_FW_OFFSET: u64 = DRAM_CODE_OFFSET + BOOTLIQ_LSCIQ1_DRAM_OFFSET;
+pub const BOOTLIQ_LSCIQ1_SIZE: usize = 0x9640;
+
+/// Native in-camera `v2.0.0-x.5.1` DNG 1.4.0.0 header / `StripOffsets` (`160 × 512` B).
+pub const DNG_V1_STRIP_OFFSET: u32 = 81_920;
+/// Native in-camera `v2.0.0-x.5.1` `DSCFxxxx.DNG` total file size (`81,920 + 35,487,744` B).
+pub const DNG_V1_FILE_SIZE: u64 = DNG_V1_STRIP_OFFSET as u64 + 4864 * 3648 * 2;
 
 pub const SHA256_DRAM_P1_V6: [u8; 32] = decode_sha256_const(SHA256_DRAM_P1_V6_HEX);
 pub const SHA256_DRAM_P1_V7: [u8; 32] = decode_sha256_const(SHA256_DRAM_P1_V7_HEX);

@@ -362,41 +362,176 @@ pub fn encode_opcode_list3_warp_rectilinear(params: &WarpRectilinearParams) -> R
 }
 
 // ---------------------------------------------------------------------------
-// Baseline Sony IMX283 1-inch Bayer dual-illuminant DNG color model (§6.2)
+// Fujifilm X half (`X-HF1`) Ver.2.00 dual-illuminant DNG 1.4 color & Film Sim profile (§6.2)
 // ---------------------------------------------------------------------------
 
-/// StdA (`CalibrationIlluminant1 = 17`, 2856 K) CIE XYZ -> Sony IMX283 linear camera matrix (`x 10000`).
-const COLOR_MATRIX1_STDA: [SRational; 9] = [
-    SRational::new(7504, 10000),
-    SRational::new(-2328, 10000),
-    SRational::new(-567, 10000),
-    SRational::new(-4843, 10000),
-    SRational::new(12476, 10000),
-    SRational::new(2644, 10000),
-    SRational::new(-997, 10000),
-    SRational::new(1998, 10000),
-    SRational::new(6421, 10000),
+/// StdA (`CalibrationIlluminant1 = 17`, 2856 K) CIE XYZ -> X-HF1 linear camera matrix (`x 10000`),
+/// derived from the X half Ver.2.00 ISP linear color characterization (identical to in-camera `C2`).
+pub const COLOR_MATRIX1_STDA: [SRational; 9] = [
+    SRational::new(11234, 10000),
+    SRational::new(-4459, 10000),
+    SRational::new(-982, 10000),
+    SRational::new(-3246, 10000),
+    SRational::new(11526, 10000),
+    SRational::new(2016, 10000),
+    SRational::new(-228, 10000),
+    SRational::new(1131, 10000),
+    SRational::new(6233, 10000),
 ];
 
-/// D65 (`CalibrationIlluminant2 = 21`, 6504 K) CIE XYZ -> Sony IMX283 linear camera matrix (`x 10000`).
-const COLOR_MATRIX2_D65: [SRational; 9] = [
-    SRational::new(6698, 10000),
+/// D65 (`CalibrationIlluminant2 = 21`, 6504 K) CIE XYZ -> X-HF1 linear camera matrix (`x 10000`),
+/// derived from the X half Ver.2.00 ISP linear color characterization (identical to in-camera `C2`).
+pub const COLOR_MATRIX2_D65: [SRational; 9] = [
+    SRational::new(9742, 10000),
+    SRational::new(-3582, 10000),
+    SRational::new(-891, 10000),
+    SRational::new(-3878, 10000),
+    SRational::new(11919, 10000),
+    SRational::new(2258, 10000),
+    SRational::new(-648, 10000),
+    SRational::new(1656, 10000),
+    SRational::new(5678, 10000),
+];
+
+/// D50 `ForwardMatrix1` (`50964`) / `ForwardMatrix2` (`50965`): white-balanced linear camera RGB
+/// -> CIE XYZ D50 (row sums `[9642, 10000, 8249] / 10000 = D50`, 0.0 white-point error, median
+/// `ΔE00 = 0.0032`, identical to in-camera `C2`).
+pub const FORWARD_MATRIX_D50: [SRational; 9] = [
+    SRational::new(6838, 10000),
+    SRational::new(1509, 10000),
+    SRational::new(1295, 10000),
+    SRational::new(2415, 10000),
+    SRational::new(7794, 10000),
+    SRational::new(-209, 10000),
+    SRational::new(230, 10000),
     SRational::new(-1889, 10000),
-    SRational::new(-743, 10000),
-    SRational::new(-4658, 10000),
-    SRational::new(12447, 10000),
-    SRational::new(2491, 10000),
-    SRational::new(-693, 10000),
-    SRational::new(1524, 10000),
-    SRational::new(6729, 10000),
+    SRational::new(9908, 10000),
 ];
 
-/// Fallback D65 `AsShotNeutral` `[1/g_R, 1.0, 1/g_B]` when paired JPEG lacks Fujifilm WB levels.
-const DEFAULT_D65_AS_SHOT_NEUTRAL: [URational; 3] = [
-    URational::new(4726, 10000),
+/// Fallback D65 `AsShotNeutral` `[1/g_R, 1.0, 1/g_B]` matching X-HF1 D65 WB (`[504, 1000, 658]/1000`).
+pub const DEFAULT_D65_AS_SHOT_NEUTRAL: [URational; 3] = [
+    URational::new(5040, 10000),
     URational::new(10000, 10000),
-    URational::new(6320, 10000),
+    URational::new(6580, 10000),
 ];
+
+/// Embedded DNG 1.4 `ProfileName` (`50936` / `0xC6F8`) shared by in-camera and offline DNGs.
+pub const XHF1_DNG_PROFILE_NAME: &str = "Fujifilm X half";
+
+/// Map Fujifilm MakerNote `FilmMode` (`0x1401`) onto the canonical `AsShotProfileName` (`50934`)
+/// emitted by in-camera `v2.0.0-x.5.1` across X half's color Film Simulations.
+pub const fn fuji_film_mode_profile_name(film_mode: u16) -> Option<&'static str> {
+    match film_mode {
+        0x0000 => Some("Fujifilm X half - PROVIA/Standard"),
+        0x0100 | 0x0110 | 0x0130 => Some("Fujifilm X half - ASTIA/Soft"),
+        0x0120 | 0x0200 | 0x0300 => Some("Fujifilm X half - Velvia/Vivid"),
+        0x0600 => Some("Fujifilm X half - CLASSIC CHROME"),
+        0x0700 => Some("Fujifilm X half - ETERNA"),
+        0x0800 => Some("Fujifilm X half - CLASSIC Neg."),
+        0x0A00 => Some("Fujifilm X half - NOSTALGIC Neg."),
+        0x0B00 => Some("Fujifilm X half - REALA ACE"),
+        _ => None,
+    }
+}
+
+/// Map EXIF `FNumber` (`f/2.8..f/11`, 1/3-EV stops) onto X-HF1 `curAvEntry` (`0..=12`), matching
+/// firmware `LSC_GAIN = (85 - curAvEntry)%` (`0x401f3f1c`).
+pub fn xhf1_av_entry_for_f_number(f_number: Option<f64>) -> u32 {
+    const STOPS: [f64; 13] = [
+        2.8, 3.2, 3.6, 4.0, 4.5, 5.0, 5.6, 6.4, 7.1, 8.0, 9.0, 10.0, 11.0,
+    ];
+    let Some(f) = f_number.filter(|v| v.is_finite() && *v > 0.0) else {
+        return 0;
+    };
+    let mut best = 0usize;
+    let mut best_diff = f64::INFINITY;
+    for (idx, &s) in STOPS.iter().enumerate() {
+        let d = (f - s).abs();
+        if d < best_diff {
+            best_diff = d;
+            best = idx;
+        }
+    }
+    best as u32
+}
+
+/// Encode `BOOTLIQ:LSCIQ1.BIN` (`80×60×4` `(4e,12m)` mini-float) into a `77,172`-byte big-endian
+/// DNG 1.4 `OpcodeList2` (`51009` / `0xC741`) with firmware radial aperture attenuation
+/// `S(x,y) = 1 - (1 - (85 - av_entry)/100) * r_norm^2` (`av_entry = 0..=12`, matching `C3b`).
+pub fn encode_opcode_list2_bootliq_lsciq1(
+    table: &LscTable,
+    cfa: CfaPattern,
+    active_w: u32,
+    active_h: u32,
+    av_entry: u32,
+    max_gain: f32,
+) -> Result<Vec<u8>> {
+    if active_w < 2 || active_h < 2 {
+        return Err(X5Error::LscInvalid(format!(
+            "active raw region {active_w}x{active_h} too small for GainMap"
+        )));
+    }
+    let cap = if max_gain.is_finite() && max_gain >= 1.0 {
+        max_gain as f64
+    } else {
+        DEFAULT_MAX_LSC_GAIN as f64
+    };
+    let av = av_entry.min(12);
+    // Firmware `LSC_GAIN` ratio quantized identically to `C3b`: `q8 = round(256*(85-av)/85)`.
+    const AP_Q8: [u32; 13] = [
+        256, 253, 250, 247, 244, 241, 238, 235, 232, 229, 226, 223, 220,
+    ];
+    let drop_frac = (256 - AP_Q8[av as usize]) as f64 / 256.0;
+    let gw = table.grid_w as usize;
+    let gh = table.grid_h as usize;
+    let gxm = (gw - 1) as f64;
+    let gym = (gh - 1) as f64;
+    let r2_max = gxm * gxm + gym * gym;
+    let spacing_v = 1.0f64 / gym;
+    let spacing_h = 1.0f64 / gxm;
+    let map_bytes = (gw * gh) * 4;
+    let param_bytes = 76 + map_bytes;
+    let mut out = Vec::with_capacity(4 + 4 * (16 + param_bytes));
+    out.extend_from_slice(&4u32.to_be_bytes());
+    let chan_for_phase = cfa.lsc_channel_for_phase();
+    for (phase_idx, &(top, left)) in [(0u32, 0u32), (0, 1), (1, 0), (1, 1)].iter().enumerate() {
+        let ch = chan_for_phase[phase_idx];
+        out.extend_from_slice(&DNG_OPCODE_GAIN_MAP.to_be_bytes());
+        out.extend_from_slice(&DNG_OPCODE_SPEC_1_3_0_0);
+        out.extend_from_slice(&DNG_OPCODE_FLAG_OPTIONAL.to_be_bytes());
+        out.extend_from_slice(&(param_bytes as u32).to_be_bytes());
+        out.extend_from_slice(&top.to_be_bytes());
+        out.extend_from_slice(&left.to_be_bytes());
+        out.extend_from_slice(&active_h.to_be_bytes());
+        out.extend_from_slice(&active_w.to_be_bytes());
+        out.extend_from_slice(&0u32.to_be_bytes());
+        out.extend_from_slice(&1u32.to_be_bytes());
+        out.extend_from_slice(&2u32.to_be_bytes());
+        out.extend_from_slice(&2u32.to_be_bytes());
+        out.extend_from_slice(&(gh as u32).to_be_bytes());
+        out.extend_from_slice(&(gw as u32).to_be_bytes());
+        out.extend_from_slice(&spacing_v.to_be_bytes());
+        out.extend_from_slice(&spacing_h.to_be_bytes());
+        out.extend_from_slice(&0.0f64.to_be_bytes());
+        out.extend_from_slice(&0.0f64.to_be_bytes());
+        out.extend_from_slice(&1u32.to_be_bytes());
+        for y in 0..gh {
+            let dy = 2.0 * (y as f64) - gym;
+            for x in 0..gw {
+                let dx = 2.0 * (x as f64) - gxm;
+                let base_g = crate::fif1::decode_minifloat_4e12m(table.samples[y * gw + x][ch]);
+                let scale = if drop_frac == 0.0 {
+                    1.0
+                } else {
+                    1.0 - drop_frac * ((dx * dx + dy * dy) / r2_max)
+                };
+                let g = (1.0 + (base_g - 1.0) * scale).clamp(0.5, cap) as f32;
+                out.extend_from_slice(&g.to_be_bytes());
+            }
+        }
+    }
+    Ok(out)
+}
 
 /// X-HF1 fixed Fujinon 10.8 mm f/2.8 (32 mm eq.) prime lens constants.
 const XHF1_FOCAL_LENGTH: URational = URational::new(108, 10);
@@ -705,24 +840,36 @@ pub fn convert_raw_to_dng(
         && raw.trailer.active_h >= 2
     {
         lsc_table_applied = Some(table.name.clone());
-        Some(encode_opcode_list2_gain_maps(
-            table,
-            raw.trailer.cfa,
-            raw.trailer.active_w as u32,
-            raw.trailer.active_h as u32,
-            options.max_lsc_gain,
-        )?)
+        if table.name == "LSCIQ1.BIN" {
+            let av = xhf1_av_entry_for_f_number(f_number_f64);
+            Some(encode_opcode_list2_bootliq_lsciq1(
+                table,
+                raw.trailer.cfa,
+                raw.trailer.active_w as u32,
+                raw.trailer.active_h as u32,
+                av,
+                options.max_lsc_gain,
+            )?)
+        } else {
+            Some(encode_opcode_list2_gain_maps(
+                table,
+                raw.trailer.cfa,
+                raw.trailer.active_w as u32,
+                raw.trailer.active_h as u32,
+                options.max_lsc_gain,
+            )?)
+        }
     } else {
         None
     };
 
     let opcode_list3 = if options.embed_warp {
-        if let Some(ref leniq) = leniq_archive {
-            let warp = leniq.fit_warp_rectilinear(f_number_f64)?;
-            Some(encode_opcode_list3_warp_rectilinear(&warp)?)
+        let warp = if let Some(ref leniq) = leniq_archive {
+            leniq.fit_warp_rectilinear(f_number_f64)?
         } else {
-            None
-        }
+            WarpRectilinearParams::XHF1_FACTORY_LDC0_CA0
+        };
+        Some(encode_opcode_list3_warp_rectilinear(&warp)?)
     } else {
         None
     };
@@ -847,6 +994,17 @@ pub fn convert_raw_to_dng(
             raw.trailer.active_w as u32,
         ],
     )); // ActiveArea [top, left, bottom, right]
+    if let Some(profile_name) = exif
+        .as_ref()
+        .and_then(|e| e.fuji_film_mode)
+        .and_then(fuji_film_mode_profile_name)
+    {
+        ifd0.push(TiffTag::ascii(50934, profile_name)); // AsShotProfileName (active Film Sim)
+    }
+    ifd0.push(TiffTag::ascii(50936, XHF1_DNG_PROFILE_NAME)); // ProfileName
+    ifd0.push(TiffTag::long(50941, &[0])); // ProfileEmbedPolicy = allow copying
+    ifd0.push(TiffTag::srational(50964, &FORWARD_MATRIX_D50)); // ForwardMatrix1 (D50)
+    ifd0.push(TiffTag::srational(50965, &FORWARD_MATRIX_D50)); // ForwardMatrix2 (D50)
     if let Some(op2) = opcode_list2 {
         ifd0.push(TiffTag::undefined(51009, op2)); // OpcodeList2 (4 x GainMap)
     }

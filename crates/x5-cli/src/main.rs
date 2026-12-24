@@ -137,7 +137,7 @@ enum Commands {
         /// Stage only `EnableTest.txt` (`"1\n"`) and read-only `X5_BACKUP/dump_mtd.sh` (for Tier 0 / Tier 1).
         #[arg(long)]
         sentinel_only: bool,
-        /// Built-in 4-byte patch profile (`p1` default `0x4012c31c`; `p2` alt `0x405196dc`).
+        /// Built-in DRAM CODE patch profile (`v1` unified default; `p1`/`p2` legacy diagnostic).
         #[arg(long, value_enum, default_value_t = CliPatchProfile::V1)]
         profile: CliPatchProfile,
         /// Apply optional `V0` ASCII sub-version digit bump `'6' -> '7'` at `fw+0x08fe46c0` (`2.00` -> `2.01`).
@@ -222,6 +222,9 @@ enum Commands {
         /// Per-camera `LSCIQ.BIN` (from Tier-1 backup) for 4-phase DNG `OpcodeList2` `GainMap` lens-shading metadata.
         #[arg(long, value_name = "LSCIQ_BIN")]
         lsc: Option<PathBuf>,
+        /// Optional stock `FPUPDATE.DAT` to extract resident `BOOTLIQ:LSCIQ1.BIN` when `--lsc` is omitted.
+        #[arg(long, value_name = "FPUPDATE_DAT")]
+        firmware: Option<PathBuf>,
         /// Optional `LENIQ.BIN` (from Tier-1 backup) for `OpcodeList3` `WarpRectilinear` / fallback LSC metadata.
         #[arg(long, value_name = "LENIQ_BIN")]
         leniq: Option<PathBuf>,
@@ -471,6 +474,7 @@ fn run(cli: Cli) -> Result<()> {
         Commands::Raw2dng {
             inputs,
             lsc,
+            firmware,
             leniq,
             jpg,
             dak,
@@ -486,6 +490,7 @@ fn run(cli: Cli) -> Result<()> {
         } => cmd_raw2dng(Raw2DngArgs {
             inputs,
             lsc,
+            firmware,
             leniq,
             jpg,
             dak,
@@ -704,6 +709,8 @@ fn cmd_verify_fw(firmware_path: &Path, json: bool) -> Result<()> {
         #[serde(skip_serializing_if = "Option::is_none")]
         registry_entry: Option<FirmwareSupportEntry>,
         report: FirmwareVerificationReport,
+        patch_v1_checksum_hex: String,
+        patch_v1_v0_checksum_hex: String,
         patch_p1_checksum_hex: String,
         patch_p1_v0_checksum_hex: String,
         patch_p2_checksum_hex: String,
@@ -716,6 +723,10 @@ fn cmd_verify_fw(firmware_path: &Path, json: bool) -> Result<()> {
         .lookup_sha256(&report.fpupdate_sha256)
         .cloned();
 
+    let v1_ck = PatchProfile::v1().expected_brn_checksum()?;
+    let v1_v0_ck = PatchProfile::v1()
+        .with_version_bump(true)
+        .expected_brn_checksum()?;
     let p1_ck = PatchProfile::p1().expected_brn_checksum()?;
     let p1_v0_ck = PatchProfile::p1()
         .with_version_bump(true)
@@ -729,6 +740,8 @@ fn cmd_verify_fw(firmware_path: &Path, json: bool) -> Result<()> {
         let out = VerifyFwJson {
             registry_entry,
             report,
+            patch_v1_checksum_hex: format!("0x{v1_ck:08x}"),
+            patch_v1_v0_checksum_hex: format!("0x{v1_v0_ck:08x}"),
             patch_p1_checksum_hex: format!("0x{p1_ck:08x}"),
             patch_p1_v0_checksum_hex: format!("0x{p1_v0_ck:08x}"),
             patch_p2_checksum_hex: format!("0x{p2_ck:08x}"),
@@ -771,6 +784,9 @@ fn cmd_verify_fw(firmware_path: &Path, json: bool) -> Result<()> {
             "  HDR3 table:      {} entries (COLD.BIN COLDDATA @ +0x{:x})",
             report.hdr3_paths.len(),
             report.cold_bin_colddata_offset
+        );
+        println!(
+            "  Unified V1:      17 DRAM CODE hunks -> ck 0x{v1_ck:08x} (with V0: 0x{v1_v0_ck:08x})"
         );
         println!(
             "  Patch P1 site:   0x{:08x} @ VA 0x{PATCH_P1_VA:08x} -> ck 0x{p1_ck:08x} (with V0: 0x{p1_v0_ck:08x})",
@@ -1420,6 +1436,7 @@ fn cmd_revert_stage(
 struct Raw2DngArgs {
     inputs: Vec<PathBuf>,
     lsc: Option<PathBuf>,
+    firmware: Option<PathBuf>,
     leniq: Option<PathBuf>,
     jpg: Option<PathBuf>,
     dak: Option<PathBuf>,
@@ -1474,9 +1491,22 @@ fn cmd_raw2dng(args: Raw2DngArgs) -> Result<()> {
         ..Default::default()
     };
 
-    let lsc_bytes = match args.lsc.as_deref() {
-        Some(p) => Some(fs::read(p).with_context(|| format!("failed to read {}", p.display()))?),
-        None => None,
+    let lsc_bytes = match (args.lsc.as_deref(), args.firmware.as_deref()) {
+        (Some(p), _) => {
+            Some(fs::read(p).with_context(|| format!("failed to read {}", p.display()))?)
+        }
+        (None, Some(fw_path)) => {
+            use std::io::Seek;
+            let (witness, _) = stream_verify_stock_fw(fw_path)?;
+            witness.check()?;
+            let mut f = File::open(fw_path)
+                .with_context(|| format!("failed to open {}", fw_path.display()))?;
+            f.seek(std::io::SeekFrom::Start(BOOTLIQ_LSCIQ1_FW_OFFSET))?;
+            let mut buf = vec![0u8; BOOTLIQ_LSCIQ1_SIZE];
+            f.read_exact(&mut buf)?;
+            Some(buf)
+        }
+        (None, None) => None,
     };
     let leniq_bytes = match args.leniq.as_deref() {
         Some(p) => Some(fs::read(p).with_context(|| format!("failed to read {}", p.display()))?),

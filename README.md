@@ -1,6 +1,6 @@
 # x.5
 
-Uncompressed 12-bit RAW + JPEG capture and calibrated, non-destructive Adobe DNG 1.4 export for the **FUJIFILM X half (`X-HF1`)** — zero camera disassembly, mandatory verified camera backup, and one-step return to factory firmware.
+Native in-camera uncompressed Adobe DNG 1.4 + JPEG capture (`IMAGE SIZE → L / M / S / L+RAW`) for the **FUJIFILM X half (`X-HF1`)** — with non-destructive factory lens corrections, calibrated dual-illuminant color, active Film Simulation profile tags, zero camera disassembly, mandatory verified camera backup, and one-step return to factory firmware.
 
 **Web App (no install required):** **<https://danielsuo.com/x.5>** *(served via <https://www.danielsuo.com/x.5/>)*
 
@@ -20,9 +20,9 @@ Open **<https://danielsuo.com/x.5>** in **Google Chrome** or **Microsoft Edge** 
 
 1. **Prepare:** Drop your official X half `Ver. 2.00` `FPUPDATE.DAT` from [Fujifilm Support](https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/) to confirm the `Ver. 2.00 → v2.0.0-x.5.1` match, then select an in-camera-formatted SD card (`>= 2 GB` free) to stage and read-back-verify `EnableTest.txt`, `X5_BACKUP/dump_mtd.sh`, and patched `FPUPDATE.DAT`.
 2. **Back Up & Install:** Boot the camera into Service Mode (`STILL/MOVIE → MOVIE`, `FLASH → ON`, hold `PLAY` + `POWER ON`), connect USB-C, save your verified `x.5-backup-xhalf-*.zip` (per-camera calibration, firmware snapshot, flash partitions, and emergency recovery `firmware.brn`, with `LSCIQ.BIN` cached locally), confirm `>= 80%` battery and the pre-install risk acknowledgement, unlock over USB-C, then unplug USB-C while ON and run `MENU → SET UP → USER SETTING → FIRMWARE` (~90 s–2 min) and clean temporary files off the SD card.
-3. **You're Ready:** Shoot normally (paired `.JPG` + untouched 12-bit `.RAW`, plus `.DAK` on Long Exposure NR) and export uncompressed 16-bit Adobe DNG 1.4 files with non-destructive per-camera lens shading (`OpcodeList2`), optional distortion metadata (`OpcodeList3`), and calibrated dual-illuminant color matrices.
+3. **You're Ready:** Select `IMAGE SIZE → L+RAW` in the shooting menu (or switch back to `L`, `M`, or `S` anytime for JPEG-only; RAW stays automatically off in Film Camera Mode and 2-in-1). Confirm the live-view `RAW` badge beneath `[L]` and shoot normally — each photo writes your Fujifilm `DSCFxxxx.JPG` plus a native uncompressed 16-bit `DSCFxxxx.DNG` directly to the SD card with untouched linear Bayer pixels (`4864×3648`), reversible aperture-scaled factory lens-shading `GainMap` (`OpcodeList2`), reversible rectilinear distortion and lateral chromatic aberration (`OpcodeList3`), dual-illuminant `ColorMatrix1/2` and D50 `ForwardMatrix1/2`, live exposure/white-balance EXIF, and your active Film Simulation in `AsShotProfileName`.
 
-**Optional tools** on the page: temporary RAM-only RAW trial (no install, resets on power-off), offline `RAW → DNG` converter (works in any modern browser, including Safari, Firefox, and Windows), one-step factory firmware restore (`PLAY` + Power On, no USB cable), and emergency SD recovery (`firmware.brn`). Windows USB setup is not yet supported — use **Request Windows support** on the page.
+**Optional tools** on the page: temporary RAM-only RAW trial (no install, resets on power-off), offline `RAW → DNG` converter for Tier-0 `.RAW` frames (works in any modern browser, including Safari, Firefox, and Windows), one-step factory firmware restore (`PLAY` + Power On, no USB cable), and emergency SD recovery (`firmware.brn`). Windows USB setup is not yet supported — use **Request Windows support** on the page.
 
 ## Developer & CLI Build
 

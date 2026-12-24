@@ -78,6 +78,55 @@ fn real_ver200_verification_streaming_patches_recovery_and_fif1_dng() {
     let err = build_patched_brn_streaming(Cursor::new(&bad_cave), sink(), &PatchProfile::v1())
         .expect_err("dirty C3 spare word must fail closed");
     assert!(matches!(err, x5_core::X5Error::PatchWordMismatch { .. }));
+    // Verify all 17 V1_PATCH_HUNKS & 3 V1_CAVE_SPANS match real stock FPUPDATE.DAT byte-for-byte,
+    // and verify offline `raw2dng` with real resident BOOTLIQ:LSCIQ1.BIN + factory LDC0+CA0 warp.
+    for span in &x5_core::patch_v1::V1_CAVE_SPANS {
+        let cave_bytes = read_slice(&fw_path, span.fw_offset, span.len);
+        assert!(
+            cave_bytes.iter().all(|&b| b == 0),
+            "cave {} not all-zero in stock FPUPDATE.DAT",
+            span.name
+        );
+    }
+    for hunk in &x5_core::patch_v1::V1_PATCH_HUNKS {
+        let stock = read_slice(&fw_path, hunk.fw_offset, hunk.patched.len());
+        for (i, ch) in stock.chunks_exact(4).enumerate() {
+            let w = u32::from_le_bytes([ch[0], ch[1], ch[2], ch[3]]);
+            assert_eq!(w, hunk.expected_stock.word_at(i * 4), "hunk {}", hunk.id);
+        }
+    }
+    let bootliq_lsciq1 = read_slice(&fw_path, BOOTLIQ_LSCIQ1_FW_OFFSET, BOOTLIQ_LSCIQ1_SIZE);
+    let bootliq_arch = LscArchive::parse(&bootliq_lsciq1).expect("parse BOOTLIQ:LSCIQ1.BIN");
+    assert_eq!(bootliq_arch.tables.len(), 1);
+    assert!(!bootliq_arch.tables[0].is_template_placeholder());
+    let op2_f28 = encode_opcode_list2_bootliq_lsciq1(
+        &bootliq_arch.tables[0],
+        CfaPattern::Rggb,
+        4864,
+        3648,
+        0,
+        4.0,
+    )
+    .expect("encode BOOTLIQ:LSCIQ1 f/2.8 GainMap");
+    let op2_f11 = encode_opcode_list2_bootliq_lsciq1(
+        &bootliq_arch.tables[0],
+        CfaPattern::Rggb,
+        4864,
+        3648,
+        12,
+        4.0,
+    )
+    .expect("encode BOOTLIQ:LSCIQ1 f/11 GainMap");
+    assert_eq!(op2_f28.len(), 77_172);
+    assert_eq!(op2_f11.len(), 77_172);
+    let g_corner_f28 = f32::from_be_bytes(op2_f28[96..100].try_into().unwrap());
+    let g_corner_f11 = f32::from_be_bytes(op2_f11[96..100].try_into().unwrap());
+    assert!(g_corner_f28 > g_corner_f11 && g_corner_f11 > 1.0);
+    let op3_factory =
+        encode_opcode_list3_warp_rectilinear(&WarpRectilinearParams::XHF1_FACTORY_LDC0_CA0)
+            .expect("encode factory LDC0+CA0 WarpRectilinear");
+    assert_eq!(op3_factory.len(), 184);
+
     assert_eq!(
         FirmwareRegistry::builtin().latest_for_fuji_version("2.0.0"),
         Some(&expected_entry)

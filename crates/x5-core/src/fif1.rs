@@ -579,8 +579,17 @@ pub struct LscArchive {
 }
 
 impl LscArchive {
-    /// Parse an `LSCIQ.BIN` (or `LENIQ.BIN` subset) `FIF1` archive into its `0x0020` LSC tables.
+    /// Parse an `LSCIQ.BIN` `FIF1` archive — or a standalone `6500` block `0x0020` LSC member
+    /// such as resident `BOOTLIQ:LSCIQ1.BIN` (`38,464` B) — into its `0x0020` LSC tables.
     pub fn parse(bytes: &[u8]) -> Result<Self> {
+        if bytes.len() >= 6
+            && &bytes[0..4] == BLOCK6500_MAGIC
+            && u16::from_le_bytes([bytes[4], bytes[5]]) == BLOCK6500_ID_LSC
+        {
+            return Ok(Self {
+                tables: vec![LscTable::parse("LSCIQ1.BIN", bytes)?],
+            });
+        }
         let fif = Fif1Archive::parse(bytes)?;
         let mut tables = Vec::new();
         for meta in fif.entries() {
@@ -884,6 +893,36 @@ pub struct WarpRectilinearParams {
     /// Normalized optical center in `[0.0, 1.0]`.
     pub center_x: f64,
     pub center_y: f64,
+}
+
+impl WarpRectilinearParams {
+    /// Factory FUJINON 10.8mm f/2.8 3-plane `LDC0 + CA0` rectilinear distortion + lateral
+    /// chromatic aberration polynomial fit (matches in-camera `v2.0.0-x.5.1` `184`-B `OpcodeList3`,
+    /// `0xC74E` / `51022`, strictly monotonic on `[0, 1]`).
+    pub const XHF1_FACTORY_LDC0_CA0: Self = Self {
+        planes: [
+            [
+                1.001_564_961_487_724_4,
+                -0.099_237_225_046_331_73,
+                -0.071_032_793_461_067_82,
+                0.050_589_066_353_470_054,
+            ],
+            [
+                1.001_825_691_322_624_7,
+                -0.099_230_239_728_913_87,
+                -0.072_486_345_666_265_47,
+                0.051_561_809_464_277_9,
+            ],
+            [
+                1.002_846_938_350_833_6,
+                -0.099_475_939_082_205_92,
+                -0.074_215_824_607_771_83,
+                0.052_634_381_808_372_66,
+            ],
+        ],
+        center_x: 0.5,
+        center_y: 0.5,
+    };
 }
 
 /// Parsed `A:\RO_RES\IQ\LENIQ.BIN` `FIF1` archive (`CA1..3`, `CFC1`, `LDC1..3`, `LDCW1..3`, `LSCIQ2..3`).

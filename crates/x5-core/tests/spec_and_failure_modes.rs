@@ -2012,6 +2012,75 @@ fn firmware_registry_identify_streaming_and_support_issue_url() {
     assert_eq!(builtin.latest_for_fuji_version("v2.0.0"), Some(v200));
     assert_eq!(builtin.latest_for_fuji_version("2.1.0"), None);
 
+    // Unified v2.0.0-x.5.1 (PatchProfile::v1) structural & DNG 1.4 profile invariants.
+    {
+        use x5_core::patch_v1::*;
+        let mut prev_end = DRAM_CODE_OFFSET;
+        let mut span_sum = 0usize;
+        for h in &V1_PATCH_HUNKS {
+            assert_eq!(h.va % 4, 0, "{}", h.id);
+            assert_eq!(h.patched.len() % 4, 0, "{}", h.id);
+            assert_eq!(h.patched.len(), h.expected_stock.len(), "{}", h.id);
+            assert_eq!(
+                h.fw_offset,
+                DRAM_CODE_OFFSET + (h.va - DRAM_LOAD_BASE_VA) as u64,
+                "{}",
+                h.id
+            );
+            assert!(h.fw_offset >= prev_end, "overlap at {}", h.id);
+            let end = h.fw_offset + h.patched.len() as u64;
+            assert!(end <= DRAM_CODE_END, "outside DRAM CODE: {}", h.id);
+            assert!(end <= HDR3_OFFSET && h.fw_offset >= ISP_END, "{}", h.id);
+            prev_end = end;
+            span_sum += h.patched.len();
+        }
+        assert_eq!(span_sum, V1_TOTAL_PATCH_SPAN_BYTES);
+        assert_eq!(
+            hex_encode_32(&sha256_bytes(&CAVE_C1_DNG14_CODE)),
+            CAVE_C1_DNG14_CODE_SHA256_HEX
+        );
+        assert_eq!(
+            hex_encode_32(&sha256_bytes(&CAVE_C2_DNG14_TMPL)),
+            CAVE_C2_DNG14_TMPL_SHA256_HEX
+        );
+        assert_eq!(
+            hex_encode_32(&sha256_bytes(&CAVE_C3_MENU_HUD_RAW)),
+            CAVE_C3_MENU_HUD_RAW_SHA256_HEX
+        );
+        assert_eq!(
+            hex_encode_32(&sha256_bytes(&CAVE_C3B_DNG14_ENRICH)),
+            CAVE_C3B_DNG14_ENRICH_SHA256_HEX
+        );
+        assert_eq!(PatchProfile::default(), PatchProfile::v1());
+        assert_eq!(
+            PatchProfile::v1().expected_brn_checksum().unwrap(),
+            CHECKSUM_V1_V6
+        );
+        assert_eq!(
+            PatchProfile::v1()
+                .with_version_bump(true)
+                .expected_brn_checksum()
+                .unwrap(),
+            CHECKSUM_V1_V7
+        );
+        // D50 ForwardMatrix1/2 row sums exact: [9642, 10000, 8249] / 10000.
+        let fm = FORWARD_MATRIX_D50;
+        assert_eq!(fm[0].num + fm[1].num + fm[2].num, 9642);
+        assert_eq!(fm[3].num + fm[4].num + fm[5].num, 10000);
+        assert_eq!(fm[6].num + fm[7].num + fm[8].num, 8249);
+        assert_eq!(
+            fuji_film_mode_profile_name(0x0600),
+            Some("Fujifilm X half - CLASSIC CHROME")
+        );
+        assert_eq!(xhf1_av_entry_for_f_number(Some(2.8)), 0);
+        assert_eq!(xhf1_av_entry_for_f_number(Some(5.6)), 6);
+        assert_eq!(xhf1_av_entry_for_f_number(Some(11.0)), 12);
+        let op3 =
+            encode_opcode_list3_warp_rectilinear(&WarpRectilinearParams::XHF1_FACTORY_LDC0_CA0)
+                .unwrap();
+        assert_eq!(op3.len(), 184);
+    }
+
     // 3. Synthesize a valid `SUNP BURN FILE` + `0x500` footer + standalone `"FFSD_BRN:\0"` decoy + banner.
     let make_sunp_image = |banner: Option<&[u8]>, banner_off: usize, total_len: usize| -> Vec<u8> {
         let brn_len = total_len - 0x500;

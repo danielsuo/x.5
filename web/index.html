@@ -10,7 +10,7 @@
     <meta name="theme-color" content="#faf9f7" />
     <meta
       name="description"
-      content="Shoot RAW + JPEG on your Fujifilm X half (X-HF1) and convert RAW photos to calibrated Adobe DNG files — 100% locally in your browser."
+      content="Uncompressed linear RAW capture and non-destructive Adobe DNG 1.4 for the Fujifilm X half (X-HF1), run 100% locally in your browser."
     />
     <meta name="referrer" content="no-referrer" />
     <title>x.5 — RAW for Fujifilm X half</title>
@@ -20,122 +20,67 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <a class="skip-link" href="#main-content">Skip to main content</a>
+    <a class="skip-link" href="#main-content">Skip to content</a>
 
     <header class="site-header">
       <div class="header-inner">
         <div class="brand">
           <span class="brand-mark">x<span class="brand-dot">.</span>5</span>
-          <span class="brand-tagline">RAW for Fujifilm X half</span>
+          <span class="brand-tagline">Fujifilm X half</span>
         </div>
         <div class="header-controls">
-          <span id="offline-pill" class="status-pill" aria-live="polite">
+          <span id="usb-pill" class="status-indicator" aria-live="polite" hidden>
             <span class="status-dot" aria-hidden="true"></span>
-            <span id="offline-pill-text">100% local</span>
+            <span id="usb-pill-text">Connected</span>
           </span>
-          <span id="usb-pill" class="status-pill" aria-live="polite">
+          <span id="offline-pill" class="status-indicator" aria-live="polite" hidden>
             <span class="status-dot" aria-hidden="true"></span>
-            <span id="usb-pill-text">Camera not connected</span>
+            <span id="offline-pill-text">Offline</span>
           </span>
-          <button id="btn-sw-update" class="btn btn-quiet" type="button" hidden>
-            Update ready — reload
+          <button
+            id="btn-sw-update"
+            class="nav-action nav-action-accent"
+            type="button"
+            hidden
+          >
+            Update available
           </button>
-          <button id="btn-install-pwa" class="btn btn-quiet" type="button" hidden>
+          <button id="btn-install-pwa" class="nav-action" type="button" hidden>
             Install app
           </button>
-          <button id="btn-open-help" class="btn btn-quiet" type="button">Feedback</button>
+          <button id="btn-open-help" class="nav-action" type="button">Feedback</button>
         </div>
       </div>
     </header>
 
     <main id="main-content" class="shell">
       <section class="hero" aria-label="Overview">
-        <div>
-          <h1>Uncompressed RAW + JPEG for your Fujifilm X&nbsp;half</h1>
-          <p class="hero-lead">
-            Try RAW capture safely without installing anything, save a complete backup of your
-            camera, enable RAW + JPEG shooting, restore original Fujifilm firmware anytime, and
-            convert RAW photos to standard Adobe DNG files for Lightroom, Capture One, and Apple
-            Photos.
-          </p>
-          <div class="hero-meta">
-            <span>Runs entirely on your device</span>
-            <span>No downloads to install</span>
-            <span>Works offline once opened</span>
-            <span id="hero-supported-fw">Supports X half Ver. 2.00</span>
-          </div>
-        </div>
-        <!-- Minimal monochrome line drawing of the X half rangefinder top-plate / front -->
-        <svg
-          class="camera-figure"
-          viewBox="0 0 168 98"
-          fill="none"
-          role="img"
-          aria-label="Fujifilm X half camera illustration"
-        >
-          <rect
-            x="16"
-            y="22"
-            width="136"
-            height="68"
-            rx="10"
-            stroke="currentColor"
-            stroke-width="2"
-          />
-          <path d="M16 40H152" stroke="currentColor" stroke-width="1.5" stroke-opacity="0.45" />
-          <rect
-            x="30"
-            y="15"
-            width="22"
-            height="7"
-            rx="2"
-            stroke="currentColor"
-            stroke-width="1.6"
-          />
-          <rect
-            x="104"
-            y="16"
-            width="20"
-            height="6"
-            rx="1.5"
-            stroke="currentColor"
-            stroke-width="1.6"
-          />
-          <circle cx="136" cy="18" r="4" fill="#b83a14" />
-          <rect
-            x="28"
-            y="27"
-            width="18"
-            height="9"
-            rx="2"
-            stroke="currentColor"
-            stroke-width="1.5"
-          />
-          <circle cx="92" cy="59" r="23" stroke="currentColor" stroke-width="2" />
-          <circle
-            cx="92"
-            cy="59"
-            r="15"
-            stroke="currentColor"
-            stroke-width="1.5"
-            stroke-opacity="0.7"
-          />
-          <circle cx="92" cy="59" r="6" stroke="currentColor" stroke-width="1.4" />
-          <circle cx="56" cy="31" r="2.2" fill="#b83a14" />
-        </svg>
+        <h1>RAW for Fujifilm X&nbsp;half</h1>
+        <p class="hero-lead">
+          Uncompressed linear RAW capture and non-destructive Adobe DNG&nbsp;1.4 — backed up,
+          verified, and installed locally in three steps. Reversible anytime.
+        </p>
+        <p class="hero-meta">
+          <span id="hero-supported-fw">X half Ver. 2.00</span> · Chrome or Edge on macOS, Linux,
+          ChromeOS, or Android · 100% local &amp; offline-ready
+        </p>
       </section>
 
-      <!-- Prominent Windows v1 unsupported banner (SPEC.md §8.3.2) -->
-      <div id="windows-banner" class="callout callout-warn global-banner" role="region" aria-labelledby="windows-banner-title" hidden>
+      <!-- Windows unsupported banner (SPEC.md §8.3.2) -->
+      <div
+        id="windows-banner"
+        class="callout callout-warn global-banner"
+        role="region"
+        aria-labelledby="windows-banner-title"
+        hidden
+      >
         <p class="callout-title" id="windows-banner-title">
-          Windows is not supported yet — request Windows support
+          Windows USB setup is not supported yet
         </p>
         <p id="windows-banner-body">
-          Camera setup over USB currently works in Google Chrome or Microsoft Edge on a Mac,
-          Chromebook, Android phone or tablet (with a USB-C data cable), or Linux computer. Once
-          RAW + JPEG is set up from any of those devices, your X half saves RAW files on its own
-          without a computer attached — and you can still convert existing RAW photos to DNG right
-          here offline.
+          Run the one-time USB setup in Chrome or Edge on macOS, Linux, ChromeOS, or Android. After
+          that your X half shoots untethered, and offline RAW → DNG conversion works right here on
+          Windows.
         </p>
         <div class="callout-actions">
           <a
@@ -147,21 +92,24 @@
           >
             Request Windows support
           </a>
+          <button id="btn-windows-dng" class="btn btn-sm" type="button">
+            Convert RAW to DNG
+          </button>
+          <button id="btn-windows-copy-diag" class="link-btn" type="button">
+            Copy diagnostics
+          </button>
           <a
             id="link-windows-issues"
-            class="btn btn-sm"
+            class="link-btn"
             href="https://github.com/danielsuo/x.5/issues?q=is%3Aissue+is%3Aopen+label%3Awindows"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Upvote Windows request
+            Upvote request
           </a>
-          <button id="btn-windows-copy-diag" class="btn btn-sm" type="button">
-            No GitHub account? Copy diagnostics
-          </button>
           <a
             id="btn-windows-fallback"
-            class="btn btn-sm"
+            class="link-btn"
             href="#"
             target="_blank"
             rel="noopener noreferrer"
@@ -169,59 +117,50 @@
           >
             Request without GitHub
           </a>
-          <button id="btn-windows-dng" class="btn btn-sm" type="button">
-            Open DNG Converter
-          </button>
         </div>
-        <p class="field-hint" id="windows-banner-note">
-          Opens a pre-filled request on GitHub (free GitHub account required; nothing is sent until
-          you click Create).
-        </p>
+        <p class="field-hint" id="windows-banner-note" hidden></p>
       </div>
 
-      <!-- Non-blocking browser compatibility banner for Safari / Firefox / mobile without WebUSB -->
+      <!-- Safari / Firefox / non-WebUSB banner -->
       <div id="browser-banner" class="callout callout-warn global-banner" role="status" hidden>
         <p class="callout-title" id="browser-banner-title">
-          DNG conversion works right here — open in Google Chrome or Microsoft Edge for camera setup
+          Open in Chrome or Edge for USB camera setup
         </p>
         <p id="browser-banner-body">
-          This browser does not support direct USB camera connections. You can convert RAW photos
-          to DNG and verify firmware files right now; when you're ready to connect your X half over
-          USB-C, open this page in Google Chrome or Microsoft Edge on a Mac, Chromebook, Android
-          device, or Linux computer.
+          This browser cannot connect to cameras over USB. You can verify firmware and convert RAW
+          photos to Adobe DNG here offline, or open this page in Chrome or Edge on macOS, Linux,
+          ChromeOS, or Android to install.
         </p>
         <div class="callout-actions">
           <button id="btn-banner-dng" class="btn btn-sm btn-primary" type="button">
-            Open DNG Converter
+            Convert RAW to DNG
           </button>
-          <button id="btn-banner-copy-link" class="btn btn-sm" type="button">
-            Copy page link
-          </button>
+          <button id="btn-banner-copy-link" class="btn btn-sm" type="button">Copy link</button>
           <a
             id="link-banner-cli"
-            class="btn btn-sm"
+            class="link-btn"
             href="https://github.com/danielsuo/x.5"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Command-line tool
+            CLI tool
           </a>
         </div>
       </div>
 
-      <!-- Startup / global error banner if WebAssembly fails to initialize -->
+      <!-- Global initialization error -->
       <div id="global-error" class="callout callout-err global-banner" role="alert" hidden>
-        <p class="callout-title" id="global-error-title">Something went wrong</p>
+        <p class="callout-title" id="global-error-title">Could not start x.5</p>
         <p id="global-error-body"></p>
         <div class="callout-actions">
           <button id="btn-global-error-help" class="btn btn-sm" type="button">
-            Get help with this issue
+            Report issue
           </button>
         </div>
       </div>
 
-      <!-- Five-step wizard navigation -->
-      <nav class="step-nav" aria-label="Setup and conversion steps">
+      <!-- Three-step happy-path rail -->
+      <nav class="step-nav" aria-label="Setup steps">
         <ol class="step-list">
           <li>
             <button
@@ -232,1328 +171,1442 @@
               aria-current="step"
               aria-controls="panel-prepare"
             >
-              <span class="step-tab-top">
-                <span>Step 1</span>
-                <span id="badge-prepare" class="step-badge">Start</span>
-              </span>
-              <span class="step-tab-title">Get Ready</span>
-            </button>
-          </li>
-          <li>
-            <button
-              id="tab-trial"
-              class="step-tab"
-              type="button"
-              data-step="trial"
-              aria-controls="panel-trial"
-            >
-              <span class="step-tab-top">
-                <span>Step 2</span>
-                <span id="badge-trial" class="step-badge">Optional</span>
-              </span>
-              <span class="step-tab-title">Try RAW</span>
-            </button>
-          </li>
-          <li>
-            <button
-              id="tab-backup"
-              class="step-tab"
-              type="button"
-              data-step="backup"
-              aria-controls="panel-backup"
-            >
-              <span class="step-tab-top">
-                <span>Step 3</span>
-                <span id="badge-backup" class="step-badge">Required</span>
-              </span>
-              <span class="step-tab-title">Back Up</span>
+              <span id="num-prepare" class="step-num">01</span>
+              <span class="step-title">Prepare</span>
             </button>
           </li>
           <li>
             <button
               id="tab-install"
-              class="step-tab is-locked"
+              class="step-tab"
               type="button"
               data-step="install"
               aria-controls="panel-install"
             >
-              <span class="step-tab-top">
-                <span>Step 4</span>
-                <span id="badge-install" class="step-badge">Locked</span>
-              </span>
-              <span class="step-tab-title">Install / Restore</span>
+              <span id="num-install" class="step-num">02</span>
+              <span class="step-title">Back Up &amp; Install</span>
             </button>
           </li>
           <li>
             <button
-              id="tab-convert"
+              id="tab-ready"
               class="step-tab"
               type="button"
-              data-step="convert"
-              aria-controls="panel-convert"
+              data-step="ready"
+              aria-controls="panel-ready"
             >
-              <span class="step-tab-top">
-                <span>Step 5</span>
-                <span id="badge-convert" class="step-badge">Anytime</span>
-              </span>
-              <span class="step-tab-title">Convert to DNG</span>
+              <span id="num-ready" class="step-num">03</span>
+              <span class="step-title">You're Ready</span>
             </button>
           </li>
         </ol>
       </nav>
 
-      <!-- ======================================================================== -->
-      <!-- STEP 1: GET READY                                                        -->
-      <!-- ======================================================================== -->
+      <!-- ====================================================================== -->
+      <!-- STEP 1 — PREPARE                                                       -->
+      <!-- ====================================================================== -->
       <section id="panel-prepare" class="step-panel" aria-labelledby="heading-prepare">
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Step 1 · Quick check</p>
-              <h2 id="heading-prepare">What you'll need</h2>
+        <div class="sheet">
+          <!-- 1. Official FPUPDATE.DAT drop & instant registry match -->
+          <div class="sheet-section">
+            <div class="section-head">
+              <h2 id="heading-prepare">Verify official firmware</h2>
+              <span id="fw-step-state" class="section-state">Ver. 2.00</span>
             </div>
-          </div>
-          <p>
-            You'll need your Fujifilm X half (charged to <strong>80% or higher</strong>), an SD
-            card with at least <strong>2 GB of free space</strong> (plus an SD card slot or USB
-            card reader), a <strong>USB-C cable that carries data</strong> (not charge-only), and
-            the official Fujifilm X half <strong>Ver. 2.00</strong> firmware file.
-          </p>
-          <div class="compat-grid" aria-label="Browser readiness">
-            <div class="compat-tile">
-              <div class="compat-label">USB camera connection</div>
-              <div id="compat-usb" class="compat-value">Checking…</div>
-            </div>
-            <div class="compat-tile">
-              <div class="compat-label">Direct SD card writing</div>
-              <div id="compat-fs" class="compat-value">Checking…</div>
-            </div>
-            <div class="compat-tile">
-              <div class="compat-label">Offline RAW → DNG</div>
-              <div id="compat-dng" class="compat-value">Checking…</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- 1A. Official Fujifilm firmware verification -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Step 1A · Required for backup, install &amp; restore</p>
-              <h3>Add your official Fujifilm X half firmware file</h3>
-            </div>
-          </div>
-          <p>
-            x.5 never hosts or distributes Fujifilm software. Download the official
-            <strong>X half (X-HF1) Ver. 2.00</strong> firmware file (<code>FPUPDATE.DAT</code>)
-            directly from
-            <a
-              href="https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/"
-              target="_blank"
-              rel="noopener noreferrer"
-              >Fujifilm's official X half firmware page</a
-            >, then drop it below so x.5 can confirm it is genuine and unmodified. Make sure your
-            camera itself is also updated to Ver. 2.00 first.
-          </p>
-
-          <div id="fw-dropzone" class="dropzone">
-            <div class="dropzone-title">Drop FPUPDATE.DAT here</div>
-            <div class="dropzone-hint">
-              Checked locally on your device (~166 MB) — nothing is uploaded anywhere.
-            </div>
-            <button id="btn-pick-fw" class="btn btn-primary" type="button">
-              Choose FPUPDATE.DAT…
-            </button>
-            <input id="input-fw-file" class="sr-only" type="file" accept=".dat,.DAT,application/octet-stream" />
-          </div>
-
-          <div id="fw-progress" class="progress-block" hidden>
-            <div class="progress-meta">
-              <span id="fw-progress-label">Verifying firmware locally…</span>
-              <span id="fw-progress-pct">0%</span>
-            </div>
-            <progress id="fw-progress-bar" class="meter" value="0" max="1000"></progress>
-          </div>
-
-          <!-- Verified Ver. 2.00 Firmware Match Card -->
-          <div id="fw-result-ok" class="callout callout-ok" role="status" hidden>
-            <div class="fw-match-row">
-              <p class="callout-title" id="fw-ok-title">
-                Official Fujifilm X half Ver. 2.00 firmware verified
-              </p>
-              <span id="fw-match-badge" class="fw-match-badge">Ver. 2.00 → v2.0.0-x.5.1</span>
-            </div>
-            <p id="fw-ok-body">
-              Matched to <strong>x.5 <span id="fw-match-release">v2.0.0-x.5.1</span></strong>. Every
-              section matches the authentic, unmodified Fujifilm Ver. 2.00 release — ready for
-              emergency recovery, RAW + JPEG installation, or one-step factory restore.
-            </p>
-            <details class="tech-details">
-              <summary>Show technical details</summary>
-              <pre id="fw-ok-tech" class="code-preview"></pre>
-            </details>
-          </div>
-
-          <!-- Unsupported genuine Fujifilm X half firmware version state (§8.7) -->
-          <div id="fw-result-unsupported" class="callout callout-warn" role="status" hidden>
-            <p class="callout-title" id="fw-unsupported-title">
-              This Fujifilm X half firmware version isn't supported yet
-            </p>
-            <p id="fw-unsupported-body"></p>
-            <p>
-              To keep your camera completely safe, x.5 never guesses on a firmware version that has
-              not been verified yet. Want us to add support? You can send a short, anonymous
-              version fingerprint below — no firmware contents, no camera details, and no personal
-              information are included, and nothing is sent unless you click.
-            </p>
-            <div class="callout-actions">
+            <p class="section-copy">
+              Download the official X half (X-HF1) Ver. 2.00 <code>FPUPDATE.DAT</code> from
               <a
-                id="btn-request-fw-github"
-                class="btn btn-sm btn-primary"
-                href="https://github.com/danielsuo/x.5/issues"
+                id="link-fuji-fw"
+                href="https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/"
                 target="_blank"
                 rel="noopener noreferrer"
+                >Fujifilm Support</a
               >
-                Request support on GitHub
-              </a>
-              <button id="btn-copy-fw-report" class="btn btn-sm" type="button">
-                Copy version report
-              </button>
-              <a id="btn-request-fw-email" class="btn btn-sm" href="#" hidden>Email report</a>
-            </div>
-            <p class="field-hint">
-              Opening on GitHub requires a free GitHub account (nothing is sent until you click
-              Create). No account? Click <strong>Copy version report</strong> to paste anywhere.
-            </p>
-            <details class="tech-details">
-              <summary>Preview exact report before sending</summary>
-              <pre id="fw-unsupported-preview" class="code-preview"></pre>
-            </details>
-          </div>
-
-          <!-- Not an X half file or corrupted Ver. 2.00 file -->
-          <div id="fw-result-err" class="callout callout-err" role="alert" hidden>
-            <p class="callout-title" id="fw-err-title">Could not verify this file</p>
-            <p id="fw-err-body"></p>
-            <div class="callout-actions">
-              <button id="btn-fw-err-help" class="btn btn-sm" type="button">
-                Get help with this issue
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <!-- 1B. SD card preparation + camera connection guide -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Step 1B · Required for Steps 2 &amp; 3</p>
-              <h3>Prepare your SD card for camera connection</h3>
-            </div>
-          </div>
-          <p>
-            Insert your SD card into your computer. x.5 places two tiny helper files on it so your
-            camera allows the USB connection and can save its read-only safety backup. (Your
-            existing photos on the card are untouched.)
-          </p>
-          <div class="btn-row">
-            <button id="btn-prep-sd" class="btn btn-primary" type="button">
-              Select SD card &amp; prepare…
-            </button>
-            <button id="btn-download-prep" class="btn" type="button">
-              Download helper files manually
-            </button>
-          </div>
-
-          <div id="sd-prep-status" class="callout" role="status" hidden>
-            <p class="callout-title" id="sd-prep-status-title"></p>
-            <p id="sd-prep-status-body"></p>
-            <div id="sd-prep-status-actions" class="callout-actions" hidden>
-              <button id="btn-prep-sd-clean" class="btn btn-sm btn-primary" type="button">
-                Remove old update file &amp; prepare card
-              </button>
-              <button id="btn-sd-prep-help" class="btn btn-sm" type="button">
-                Get help with this issue
-              </button>
-            </div>
-          </div>
-
-          <ol class="guide-steps">
-            <li>
-              <span>
-                <strong>Safely eject the SD card</strong> from your computer and insert it into
-                your Fujifilm X half (with a freshly charged battery — at least 80%).
-              </span>
-            </li>
-            <li>
-              <span>
-                <strong>Start your X half in Service Mode</strong> using the three switches below:
-                slide <strong>STILL / MOVIE → MOVIE</strong>, slide <strong>FLASH → ON</strong>,
-                then hold <strong>PLAY</strong> while switching <strong>POWER → ON</strong>.
-              </span>
-            </li>
-            <li>
-              <span>
-                <strong>Plug in a USB-C data cable</strong> from the camera to this device (no
-                camera screen taps needed; on Mac, click <em>Allow</em> if asked to connect an
-                accessory).
-              </span>
-            </li>
-          </ol>
-
-          <!-- Crisp inline SVG illustration of the Fujifilm X half 3-control Service Mode boot -->
-          <figure class="boot-figure" aria-labelledby="boot-figure-caption">
-            <svg
-              class="boot-svg"
-              viewBox="0 0 640 240"
-              fill="none"
-              role="img"
-              aria-label="Fujifilm X half rear and top controls: 1. Slide STILL/MOVIE to MOVIE. 2. Slide FLASH to ON. 3. Hold PLAY while switching POWER to ON."
-            >
-              <!-- Rear camera body silhouette -->
-              <rect
-                x="156"
-                y="56"
-                width="328"
-                height="160"
-                rx="16"
-                fill="var(--surface-subtle, #efece4)"
-                stroke="currentColor"
-                stroke-width="2"
-              />
-              <!-- Top plate seam -->
-              <path
-                d="M156 90H484"
-                stroke="currentColor"
-                stroke-width="1.5"
-                stroke-opacity="0.4"
-              />
-              <!-- Cold shoe -->
-              <rect
-                x="286"
-                y="47"
-                width="48"
-                height="9"
-                rx="2"
-                stroke="currentColor"
-                stroke-width="1.6"
-              />
-              <!-- Optical viewfinder eyepiece (left) -->
-              <rect
-                x="178"
-                y="65"
-                width="36"
-                height="18"
-                rx="5"
-                stroke="currentColor"
-                stroke-width="1.6"
-              />
-              <!-- Control 2: FLASH switch (left rear upper) -->
-              <rect
-                x="232"
-                y="67"
-                width="34"
-                height="14"
-                rx="7"
-                stroke="#b83a14"
-                stroke-width="2"
-              />
-              <circle cx="258" cy="74" r="5" fill="#b83a14" />
-              <!-- Sub-LCD pill + Vertical 3:4 rear touchscreen -->
-              <rect
-                x="224"
-                y="104"
-                width="26"
-                height="94"
-                rx="6"
-                stroke="currentColor"
-                stroke-width="1.5"
-                stroke-opacity="0.55"
-              />
-              <rect
-                x="262"
-                y="102"
-                width="88"
-                height="100"
-                rx="6"
-                stroke="currentColor"
-                stroke-width="1.7"
-              />
-              <!-- Control 1: STILL / MOVIE switch (top plate right-center) -->
-              <rect
-                x="362"
-                y="46"
-                width="42"
-                height="10"
-                rx="3"
-                stroke="#b83a14"
-                stroke-width="2"
-              />
-              <rect x="384" y="47.5" width="18" height="7" rx="2" fill="#b83a14" />
-              <!-- Frame-advance lever + Shutter / POWER switch (top right) -->
-              <rect
-                x="422"
-                y="44"
-                width="38"
-                height="12"
-                rx="3"
-                stroke="#b83a14"
-                stroke-width="2"
-              />
-              <path
-                d="M460 50H474"
-                stroke="#b83a14"
-                stroke-width="3"
-                stroke-linecap="round"
-              />
-              <!-- Control 3: Rear PLAY button (highlighted right of LCD) -->
-              <circle
-                cx="392"
-                cy="168"
-                r="13"
-                fill="#b83a14"
-                fill-opacity="0.14"
-                stroke="#b83a14"
-                stroke-width="2"
-              />
-              <path d="M389 162.5L398 168L389 173.5V162.5Z" fill="#b83a14" />
-              <!-- USB-C port indicator (left side) -->
-              <rect
-                x="151"
-                y="148"
-                width="5"
-                height="20"
-                rx="2"
-                fill="currentColor"
-                fill-opacity="0.65"
-              />
-
-              <!-- Callout 1: STILL / MOVIE -> MOVIE -->
-              <path
-                d="M383 44V24H504"
-                stroke="#b83a14"
-                stroke-width="1.5"
-                stroke-dasharray="3 2"
-              />
-              <circle cx="516" cy="24" r="10" fill="#b83a14" />
-              <text
-                x="516"
-                y="28"
-                text-anchor="middle"
-                fill="#ffffff"
-                font-size="11"
-                font-weight="700"
-              >
-                1
-              </text>
-              <text x="532" y="21" fill="currentColor" font-size="11.5" font-weight="600">
-                STILL / MOVIE
-              </text>
-              <text x="532" y="36" fill="#b83a14" font-size="11" font-weight="700">
-                → MOVIE
-              </text>
-
-              <!-- Callout 2: FLASH -> ON -->
-              <path
-                d="M249 65V26H136"
-                stroke="#b83a14"
-                stroke-width="1.5"
-                stroke-dasharray="3 2"
-              />
-              <circle cx="24" cy="26" r="10" fill="#b83a14" />
-              <text
-                x="24"
-                y="30"
-                text-anchor="middle"
-                fill="#ffffff"
-                font-size="11"
-                font-weight="700"
-              >
-                2
-              </text>
-              <text x="40" y="23" fill="currentColor" font-size="11.5" font-weight="600">
-                FLASH switch
-              </text>
-              <text x="40" y="38" fill="#b83a14" font-size="11" font-weight="700">
-                → ON
-              </text>
-
-              <!-- Callout 3: Hold PLAY + POWER ON -->
-              <path
-                d="M405 168H504"
-                stroke="#b83a14"
-                stroke-width="1.5"
-                stroke-dasharray="3 2"
-              />
-              <path
-                d="M468 56V168"
-                stroke="#b83a14"
-                stroke-width="1.3"
-                stroke-dasharray="3 3"
-                stroke-opacity="0.7"
-              />
-              <circle cx="516" cy="168" r="10" fill="#b83a14" />
-              <text
-                x="516"
-                y="172"
-                text-anchor="middle"
-                fill="#ffffff"
-                font-size="11"
-                font-weight="700"
-              >
-                3
-              </text>
-              <text x="532" y="165" fill="currentColor" font-size="11.5" font-weight="600">
-                Hold PLAY
-              </text>
-              <text x="532" y="180" fill="#b83a14" font-size="11" font-weight="700">
-                + POWER ON
-              </text>
-
-              <!-- USB-C label -->
-              <path
-                d="M149 158H126"
-                stroke="currentColor"
-                stroke-width="1.4"
-                stroke-opacity="0.55"
-              />
-              <text x="16" y="155" fill="currentColor" font-size="11" font-weight="600">
-                Then connect
-              </text>
-              <text x="16" y="170" fill="currentColor" font-size="10.5" fill-opacity="0.75">
-                USB-C data cable
-              </text>
-            </svg>
-            <figcaption id="boot-figure-caption" class="boot-caption">
-              Three-switch Service Mode startup: <strong>1. STILL / MOVIE → MOVIE</strong> ·
-              <strong>2. FLASH → ON</strong> · <strong>3. Hold PLAY while switching POWER ON</strong>,
-              then connect a USB-C data cable.
-            </figcaption>
-          </figure>
-
-          <details class="tech-details">
-            <summary>My camera started normally instead — quick fixes</summary>
-            <ul class="troubleshoot-list">
-              <li>
-                <strong>Check the SD card:</strong> confirm the prepared card (with
-                <code>EnableTest.txt</code> at the top level) is inserted, and power the camera
-                fully off before trying again.
-              </li>
-              <li>
-                <strong>Hold PLAY first:</strong> keep <strong>PLAY</strong> pressed down the entire
-                time you flip <strong>POWER</strong> on (there is zero risk of harming the camera if
-                a switch is off — it simply starts normally).
-              </li>
-              <li>
-                <strong>Try another switch pair if needed:</strong> if Service Mode doesn't open,
-                power off and double-check both the <strong>STILL / MOVIE</strong> and
-                <strong>FLASH</strong> slide switches are seated firmly in position.
-              </li>
-              <li>
-                <strong>Use a USB-C data cable:</strong> charge-only cables supply power without
-                showing the camera in Chrome's connection popup.
-              </li>
-            </ul>
-          </details>
-        </div>
-
-        <div class="step-footer">
-          <button class="btn" type="button" data-goto="convert">
-            Already have RAW photos? Convert to DNG →
-          </button>
-          <div class="btn-row">
-            <button class="btn" type="button" data-goto="backup">Skip to Back Up →</button>
-            <button class="btn btn-primary" type="button" data-goto="trial">
-              Next: Try RAW Photos →
-            </button>
-          </div>
-        </div>
-      </section>
-
-      <!-- ======================================================================== -->
-      <!-- STEP 2: TRY RAW PHOTOS (ZERO-INSTALL TIER-0 TRIAL)                        -->
-      <!-- ======================================================================== -->
-      <section id="panel-trial" class="step-panel" aria-labelledby="heading-trial" hidden>
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Step 2 · Optional · Zero permanent changes</p>
-              <h2 id="heading-trial">Try RAW photos before installing anything</h2>
-            </div>
-          </div>
-          <p>
-            Want to inspect a real uncompressed RAW photo from your X half first? This mode turns
-            RAW + JPEG on <strong>temporarily for your current camera session only</strong> — it
-            does not modify your camera's firmware at all. As soon as you switch the camera off, it
-            goes right back to normal JPEG-only shooting.
-          </p>
-
-          <ol class="guide-steps">
-            <li>
-              <span>
-                Insert the SD card you prepared in Step 1, turn your X half on, and connect it with
-                a USB-C data cable.
-              </span>
-            </li>
-            <li>
-              <span>
-                Click <strong>Connect Camera</strong>, then click
-                <strong>Turn On Temporary RAW</strong>.
-              </span>
-            </li>
-            <li>
-              <span>
-                Press your camera's shutter button (each photo saves both a <code>.JPG</code> and a
-                matching <code>.RAW</code> file to your SD card; allow ~2–3 seconds per shot). When
-                finished, turn the camera off, put the SD card in your computer, and open
-                <strong>Step 5: Convert to DNG</strong> to view your photo in Lightroom or Photos.
-              </span>
-            </li>
-          </ol>
-
-          <div class="btn-row">
-            <button id="btn-trial-connect" class="btn" type="button">Connect Camera</button>
-            <button id="btn-trial-enable" class="btn btn-primary" type="button">
-              Turn On Temporary RAW
-            </button>
-            <button id="btn-trial-snap" class="btn" type="button">
-              Turn On &amp; Take Test Photo
-            </button>
-            <button id="btn-trial-disable" class="btn" type="button">
-              Turn Off Temporary RAW
-            </button>
-          </div>
-
-          <div id="trial-progress" class="progress-block" hidden>
-            <div class="progress-meta">
-              <span id="trial-progress-label">Talking to camera…</span>
-              <span id="trial-progress-pct">0%</span>
-            </div>
-            <progress id="trial-progress-bar" class="meter" value="0" max="1000"></progress>
-          </div>
-
-          <div id="trial-status" class="callout" role="status" hidden>
-            <p class="callout-title" id="trial-status-title"></p>
-            <p id="trial-status-body"></p>
-            <div id="trial-status-actions" class="callout-actions" hidden>
-              <button id="btn-trial-help" class="btn btn-sm" type="button">
-                Get help with this issue
-              </button>
-            </div>
-          </div>
-        </div>
-
-        <div class="card card-subtle">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Safety check before permanent install</p>
-              <h3>Confirm one test RAW photo from your SD card</h3>
-            </div>
-          </div>
-          <p>
-            After taking a test photo, select that <code>DSCFxxxx.RAW</code> file here to confirm
-            your X half records full-resolution RAW photos and converts them cleanly before you
-            ever install permanent firmware (or jump straight to Step 5 if you only want to try RAW
-            temporarily).
-          </p>
-          <div class="btn-row">
-            <button id="btn-pick-trial-raw" class="btn" type="button">
-              Check a test .RAW file…
-            </button>
-            <button class="btn" type="button" data-goto="convert">Convert test photo to DNG →</button>
-            <input id="input-trial-raw" class="sr-only" type="file" accept=".raw,.RAW" />
-          </div>
-          <div id="trial-raw-result" class="callout" role="status" hidden>
-            <p class="callout-title" id="trial-raw-result-title"></p>
-            <p id="trial-raw-result-body"></p>
-          </div>
-        </div>
-
-        <div class="step-footer">
-          <button class="btn" type="button" data-goto="prepare">← Back: Get Ready</button>
-          <button class="btn btn-primary" type="button" data-goto="backup">
-            Next: Back Up Camera →
-          </button>
-        </div>
-      </section>
-
-      <!-- ======================================================================== -->
-      <!-- STEP 3: BACK UP CAMERA (MANDATORY BEFORE INSTALL)                         -->
-      <!-- ======================================================================== -->
-      <section id="panel-backup" class="step-panel" aria-labelledby="heading-backup" hidden>
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Step 3 · Mandatory before installing</p>
-              <h2 id="heading-backup">Save your camera's complete safety backup</h2>
-            </div>
-          </div>
-          <p>
-            Every Fujifilm X half leaves the factory with its own individual lens, color, and
-            sensor calibration. Before changing firmware, x.5 saves a read-only copy of every
-            calibration file (read twice to rule out card errors), a full snapshot of your camera's
-            internal memory, and an emergency recovery file — bundled into one verified
-            <code>.zip</code> archive for you to keep safely. It also unlocks per-camera lens
-            correction in the DNG converter.
-          </p>
-
-          <ol class="guide-steps">
-            <li>
-              <span>
-                <strong>Save backup to SD card (~2–3 minutes):</strong> With your prepared SD card
-                (at least 2 GB free) in the camera and USB-C connected, click
-                <strong>1. Copy Backup to Camera's SD Card</strong> and wait until the green
-                message appears.
-              </span>
-            </li>
-            <li>
-              <span>
-                <strong>Move the SD card to your computer:</strong> Wait about 30 seconds after the
-                green message so every file finishes saving, then turn the camera off, unplug USB-C,
-                and insert the SD card into your computer's card reader.
-              </span>
-            </li>
-            <li>
-              <span>
-                <strong>Verify &amp; download your safety backup <code>.zip</code>:</strong> Click
-                <strong>2. Verify SD Card &amp; Save Backup .zip</strong> (make sure you verified
-                <code>FPUPDATE.DAT</code> in Step 1 first) and store the <code>.zip</code> on your
-                computer or cloud drive.
-              </span>
-            </li>
-          </ol>
-
-          <div class="btn-row">
-            <button id="btn-backup-connect" class="btn" type="button">Connect Camera</button>
-            <button id="btn-backup-dump" class="btn btn-primary" type="button">
-              1. Copy Backup to Camera's SD Card
-            </button>
-            <button id="btn-backup-pack" class="btn btn-primary" type="button">
-              2. Verify SD Card &amp; Save Backup .zip…
-            </button>
-          </div>
-
-          <div id="backup-progress" class="progress-block" hidden>
-            <div class="progress-meta">
-              <span id="backup-progress-label">Backing up camera…</span>
-              <span id="backup-progress-pct">0%</span>
-            </div>
-            <progress id="backup-progress-bar" class="meter" value="0" max="1000"></progress>
-          </div>
-
-          <div id="backup-status" class="callout" role="status" hidden>
-            <p class="callout-title" id="backup-status-title"></p>
-            <p id="backup-status-body"></p>
-            <div id="backup-status-actions" class="callout-actions" hidden>
-              <button id="btn-backup-retry-alt" class="btn btn-sm" type="button" hidden>
-                Retry with alternate snapshot route
-              </button>
-              <button id="btn-backup-prepare-recovery" class="btn btn-sm" type="button" hidden>
-                Prepare separate recovery SD card…
-              </button>
-              <button id="btn-backup-help" class="btn btn-sm" type="button">
-                Get help with this issue
-              </button>
-            </div>
-            <details id="backup-tech-wrap" class="tech-details" hidden>
-              <summary>Show technical details</summary>
-              <pre id="backup-tech" class="code-preview"></pre>
-            </details>
-          </div>
-
-          <label id="backup-ack-row" class="check-row" hidden>
-            <input id="chk-backup-saved" type="checkbox" />
-            <span>
-              I have saved my verified camera backup <code>.zip</code> somewhere safe outside my SD
-              card (for example on my computer, external drive, or cloud backup).
-            </span>
-          </label>
-        </div>
-
-        <div class="card card-subtle">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Already backed up earlier?</p>
-              <h3>Load an existing x.5 safety backup .zip</h3>
-            </div>
-          </div>
-          <p>
-            If you already created and saved a backup <code>.zip</code> for this camera, choose it
-            here to verify every file inside (nothing leaves your computer) and unlock Step 4.
-          </p>
-          <div class="btn-row">
-            <button id="btn-import-backup-zip" class="btn" type="button">
-              Verify existing backup .zip…
-            </button>
-            <input id="input-backup-zip" class="sr-only" type="file" accept=".zip,application/zip" />
-          </div>
-        </div>
-
-        <div class="step-footer">
-          <button class="btn" type="button" data-goto="trial">← Back: Try RAW</button>
-          <button class="btn btn-primary" type="button" data-goto="install">
-            Next: Install or Restore →
-          </button>
-        </div>
-      </section>
-
-      <!-- ======================================================================== -->
-      <!-- STEP 4: INSTALL RAW + JPEG  OR  RESTORE ORIGINAL FUJIFILM FIRMWARE        -->
-      <!-- ======================================================================== -->
-      <section id="panel-install" class="step-panel" aria-labelledby="heading-install" hidden>
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Step 4 · Install or return to stock anytime</p>
-              <h2 id="heading-install">Install RAW + JPEG — or restore original firmware</h2>
-            </div>
-            <div class="mode-switch" role="tablist" aria-label="Install or restore mode">
-              <button
-                id="mode-btn-install"
-                class="mode-btn"
-                type="button"
-                role="tab"
-                aria-selected="true"
-                aria-controls="subpanel-install"
-              >
-                Install RAW + JPEG
-              </button>
-              <button
-                id="mode-btn-restore"
-                class="mode-btn"
-                type="button"
-                role="tab"
-                aria-selected="false"
-                aria-controls="subpanel-restore"
-              >
-                Restore Original Firmware
-              </button>
-            </div>
-          </div>
-
-          <!-- 4A. Install RAW + JPEG -->
-          <div id="subpanel-install" role="tabpanel" aria-labelledby="mode-btn-install">
-            <p>
-              Installs a single, carefully verified change on top of official Ver. 2.00 so every
-              photo saves both your normal Fujifilm JPEG (with Film Simulations intact) and an
-              uncompressed 12-bit RAW file — without needing a computer attached. Allow ~2–3
-              seconds per shot on a fast SD card; you can restore original Fujifilm firmware
-              anytime in the next tab.
+              (update your camera to Ver. 2.00 first), then drop it below.
             </p>
 
-            <!-- Safety checklist — every item (G1–G8) must pass before final install unlocks -->
-            <ul class="prereq-list" aria-label="Installation safety checklist">
-              <li id="gate-fw" class="prereq-item">
-                <span class="prereq-label">
-                  <span class="prereq-mark" aria-hidden="true">1</span>
-                  <span>Official Fujifilm X half Ver. 2.00 firmware verified</span>
-                </span>
-                <button class="btn btn-sm" type="button" data-goto="prepare">Go to Step 1</button>
-              </li>
-              <li id="gate-trial" class="prereq-item">
-                <span class="prereq-label">
-                  <span class="prereq-mark" aria-hidden="true">2</span>
-                  <span>One test RAW photo from your camera verified</span>
-                </span>
-                <button class="btn btn-sm" type="button" data-goto="trial">Go to Step 2</button>
-              </li>
-              <li id="gate-backup" class="prereq-item">
-                <span class="prereq-label">
-                  <span class="prereq-mark" aria-hidden="true">3</span>
-                  <span>Complete camera safety backup verified &amp; saved safely</span>
-                </span>
-                <button class="btn btn-sm" type="button" data-goto="backup">Go to Step 3</button>
-              </li>
-              <li id="gate-sd" class="prereq-item">
-                <span class="prereq-label">
-                  <span class="prereq-mark" aria-hidden="true">4</span>
-                  <span>Updated firmware written to SD card &amp; every byte re-read</span>
-                </span>
-                <span id="gate-sd-note" class="tag">Waiting</span>
-              </li>
-            </ul>
-
-            <div class="btn-row">
-              <button id="btn-stage-install" class="btn btn-primary" type="button" disabled>
-                1. Write &amp; Verify Updated Firmware on SD Card…
-              </button>
-              <button id="btn-verify-staged-brn" class="btn" type="button" hidden>
-                Re-read FPUPDATE.DAT from SD card…
-              </button>
+            <div id="fw-dropzone" class="dropzone">
+              <div class="dropzone-title">Drop FPUPDATE.DAT</div>
+              <div class="dropzone-hint">~166 MB · checked and patched locally, never uploaded</div>
+              <div class="btn-row">
+                <button id="btn-pick-fw" class="btn btn-primary" type="button">
+                  Choose file…
+                </button>
+              </div>
               <input
-                id="input-readback-brn"
+                id="input-fw-file"
                 class="sr-only"
                 type="file"
                 accept=".dat,.DAT,application/octet-stream"
               />
             </div>
 
+            <div id="fw-progress" class="progress-block" hidden>
+              <div class="progress-meta">
+                <span id="fw-progress-label">Verifying firmware…</span>
+                <span id="fw-progress-pct">0%</span>
+              </div>
+              <progress id="fw-progress-bar" class="meter" value="0" max="1000"></progress>
+            </div>
+
+            <div id="fw-result-ok" class="callout callout-ok" role="status" hidden>
+              <div class="fw-match-row">
+                <p class="callout-title" id="fw-ok-title">Official X half Ver. 2.00 matched</p>
+                <span id="fw-match-badge" class="fw-match-badge">Ver. 2.00 → v2.0.0-x.5.1</span>
+              </div>
+              <p id="fw-ok-body">
+                Unmodified Fujifilm firmware verified against
+                <strong id="fw-match-release">v2.0.0-x.5.1</strong>.
+              </p>
+              <details class="tech-details">
+                <summary>Technical details</summary>
+                <pre id="fw-ok-tech" class="code-preview"></pre>
+              </details>
+            </div>
+
+            <div id="fw-result-unsupported" class="callout callout-warn" role="status" hidden>
+              <p class="callout-title" id="fw-unsupported-title">
+                Firmware version not supported yet
+              </p>
+              <p id="fw-unsupported-body"></p>
+              <p>
+                x.5 halts on unverified versions to keep your camera safe. Request support with an
+                anonymous version fingerprint — no firmware bytes or personal data are included.
+              </p>
+              <div class="callout-actions">
+                <a
+                  id="btn-request-fw-github"
+                  class="btn btn-sm btn-primary"
+                  href="https://github.com/danielsuo/x.5/issues"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Request support
+                </a>
+                <button id="btn-copy-fw-report" class="btn btn-sm" type="button">
+                  Copy report
+                </button>
+                <a id="btn-request-fw-email" class="link-btn" href="#" hidden>Email report</a>
+              </div>
+              <details class="tech-details">
+                <summary>Preview report</summary>
+                <pre id="fw-unsupported-preview" class="code-preview"></pre>
+              </details>
+            </div>
+
+            <div id="fw-result-err" class="callout callout-err" role="alert" hidden>
+              <p class="callout-title" id="fw-err-title">Could not verify this file</p>
+              <p id="fw-err-body"></p>
+              <div class="callout-actions">
+                <button id="btn-fw-err-help" class="btn btn-sm" type="button">Report issue</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- 2. One-click SD card staging + G6 read-back verification -->
+          <div class="sheet-section">
+            <div class="section-head">
+              <h3>Prepare SD card</h3>
+              <span id="sd-step-state" class="section-state">2 GB+ free</span>
+            </div>
+            <p class="section-copy">
+              Insert an in-camera-formatted SD card into your computer. One click writes the backup
+              helpers (<code>EnableTest.txt</code>, <code>X5_BACKUP/dump_mtd.sh</code>) and patched
+              <code>FPUPDATE.DAT</code>, then re-reads every byte. Your photos stay untouched.
+            </p>
+
+            <div class="btn-row">
+              <button id="btn-prep-sd" class="btn btn-primary" type="button" disabled>
+                Select SD card…
+              </button>
+              <button id="btn-verify-staged-fw" class="btn" type="button" hidden>
+                Verify FPUPDATE.DAT on SD card…
+              </button>
+              <button id="btn-download-prep" class="link-btn" type="button" disabled>
+                Save files manually
+              </button>
+              <input
+                id="input-staged-readback"
+                class="sr-only"
+                type="file"
+                accept=".dat,.DAT,application/octet-stream"
+              />
+            </div>
+
+            <div id="sd-progress" class="progress-block" hidden>
+              <div class="progress-meta">
+                <span id="sd-progress-label">Preparing SD card…</span>
+                <span id="sd-progress-pct">0%</span>
+              </div>
+              <progress id="sd-progress-bar" class="meter" value="0" max="1000"></progress>
+            </div>
+
+            <div id="sd-prep-status" class="callout" role="status" hidden>
+              <p class="callout-title" id="sd-prep-status-title"></p>
+              <p id="sd-prep-status-body"></p>
+              <div id="sd-prep-status-actions" class="callout-actions" hidden>
+                <button id="btn-prep-sd-clean" class="btn btn-sm btn-primary" type="button" hidden>
+                  Replace existing update file &amp; prepare
+                </button>
+                <button id="btn-sd-prep-help" class="btn btn-sm" type="button" hidden>
+                  Report issue
+                </button>
+              </div>
+              <details id="sd-tech-wrap" class="tech-details" hidden>
+                <summary>Technical details</summary>
+                <pre id="sd-tech" class="code-preview"></pre>
+              </details>
+            </div>
+          </div>
+        </div>
+
+        <div class="step-next step-next-end">
+          <button class="btn" type="button" data-goto="install">
+            Next: Back Up &amp; Install →
+          </button>
+        </div>
+      </section>
+
+      <!-- ====================================================================== -->
+      <!-- STEP 2 — BACK UP & INSTALL                                             -->
+      <!-- ====================================================================== -->
+      <section id="panel-install" class="step-panel" aria-labelledby="heading-install" hidden>
+        <div class="sheet">
+          <!-- Stage A: Service Mode SVG + Mandatory Camera Backup -->
+          <div class="sheet-section">
+            <div class="section-head">
+              <h2 id="heading-install">Back up your camera</h2>
+              <span id="backup-step-state" class="section-state">Required</span>
+            </div>
+            <p class="section-copy">
+              Insert your prepared SD card and a battery at <strong>80% or higher</strong>. Start
+              the camera in Service Mode using the three controls below, then connect a USB-C data
+              cable.
+            </p>
+
+            <!-- Crisp 3-control Fujifilm X half Service Mode SVG -->
+            <figure class="diagram-figure" aria-labelledby="boot-figure-caption">
+              <svg
+                class="diagram-svg"
+                viewBox="0 0 640 228"
+                fill="none"
+                role="img"
+                aria-label="Fujifilm X half controls: 1. Slide STILL/MOVIE to MOVIE. 2. Slide FLASH to ON. 3. Hold PLAY while switching POWER ON, then connect USB-C."
+              >
+                <rect
+                  x="160"
+                  y="52"
+                  width="320"
+                  height="156"
+                  rx="15"
+                  fill="var(--surface-subtle, #f5f3ee)"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                />
+                <path
+                  d="M160 86H480"
+                  stroke="currentColor"
+                  stroke-width="1.2"
+                  stroke-opacity="0.35"
+                />
+                <rect
+                  x="288"
+                  y="44"
+                  width="46"
+                  height="8"
+                  rx="2"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                />
+                <rect
+                  x="182"
+                  y="61"
+                  width="34"
+                  height="17"
+                  rx="4.5"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                />
+                <!-- 2. FLASH -> ON -->
+                <rect
+                  x="234"
+                  y="63"
+                  width="32"
+                  height="13"
+                  rx="6.5"
+                  stroke="#b83a14"
+                  stroke-width="1.8"
+                />
+                <circle cx="259" cy="69.5" r="4.5" fill="#b83a14" />
+                <!-- Sub-LCD + vertical 3:4 main LCD -->
+                <rect
+                  x="226"
+                  y="99"
+                  width="24"
+                  height="90"
+                  rx="5"
+                  stroke="currentColor"
+                  stroke-width="1.2"
+                  stroke-opacity="0.45"
+                />
+                <rect
+                  x="262"
+                  y="97"
+                  width="86"
+                  height="96"
+                  rx="5"
+                  stroke="currentColor"
+                  stroke-width="1.4"
+                />
+                <!-- 1. STILL / MOVIE -> MOVIE -->
+                <rect
+                  x="362"
+                  y="43"
+                  width="40"
+                  height="9"
+                  rx="2.5"
+                  stroke="#b83a14"
+                  stroke-width="1.8"
+                />
+                <rect x="383" y="44.5" width="17" height="6" rx="1.5" fill="#b83a14" />
+                <!-- Shutter + POWER -->
+                <rect
+                  x="420"
+                  y="41"
+                  width="36"
+                  height="11"
+                  rx="2.5"
+                  stroke="#b83a14"
+                  stroke-width="1.8"
+                />
+                <path
+                  d="M456 46.5H470"
+                  stroke="#b83a14"
+                  stroke-width="2.6"
+                  stroke-linecap="round"
+                />
+                <!-- 3. PLAY -->
+                <circle
+                  cx="390"
+                  cy="162"
+                  r="12"
+                  fill="#b83a14"
+                  fill-opacity="0.1"
+                  stroke="#b83a14"
+                  stroke-width="1.8"
+                />
+                <path d="M387.5 157L396 162L387.5 167V157Z" fill="#b83a14" />
+                <!-- USB-C port -->
+                <rect
+                  x="155"
+                  y="142"
+                  width="5"
+                  height="18"
+                  rx="2"
+                  fill="currentColor"
+                  fill-opacity="0.55"
+                />
+
+                <!-- Callout 1 -->
+                <path
+                  d="M382 41V22H502"
+                  stroke="#b83a14"
+                  stroke-width="1.3"
+                  stroke-dasharray="3 2"
+                />
+                <circle cx="514" cy="22" r="9" fill="#b83a14" />
+                <text
+                  x="514"
+                  y="25.8"
+                  text-anchor="middle"
+                  fill="#ffffff"
+                  font-size="10.5"
+                  font-weight="600"
+                >
+                  1
+                </text>
+                <text x="529" y="19" fill="currentColor" font-size="11" font-weight="600">
+                  STILL / MOVIE
+                </text>
+                <text x="529" y="33" fill="#b83a14" font-size="10.5" font-weight="600">
+                  → MOVIE
+                </text>
+
+                <!-- Callout 2 -->
+                <path
+                  d="M250 61V24H138"
+                  stroke="#b83a14"
+                  stroke-width="1.3"
+                  stroke-dasharray="3 2"
+                />
+                <circle cx="24" cy="24" r="9" fill="#b83a14" />
+                <text
+                  x="24"
+                  y="27.8"
+                  text-anchor="middle"
+                  fill="#ffffff"
+                  font-size="10.5"
+                  font-weight="600"
+                >
+                  2
+                </text>
+                <text x="39" y="21" fill="currentColor" font-size="11" font-weight="600">
+                  FLASH
+                </text>
+                <text x="39" y="35" fill="#b83a14" font-size="10.5" font-weight="600">
+                  → ON
+                </text>
+
+                <!-- Callout 3 -->
+                <path
+                  d="M403 162H502"
+                  stroke="#b83a14"
+                  stroke-width="1.3"
+                  stroke-dasharray="3 2"
+                />
+                <path
+                  d="M464 52V162"
+                  stroke="#b83a14"
+                  stroke-width="1.2"
+                  stroke-dasharray="3 3"
+                  stroke-opacity="0.65"
+                />
+                <circle cx="514" cy="162" r="9" fill="#b83a14" />
+                <text
+                  x="514"
+                  y="165.8"
+                  text-anchor="middle"
+                  fill="#ffffff"
+                  font-size="10.5"
+                  font-weight="600"
+                >
+                  3
+                </text>
+                <text x="529" y="159" fill="currentColor" font-size="11" font-weight="600">
+                  Hold PLAY
+                </text>
+                <text x="529" y="173" fill="#b83a14" font-size="10.5" font-weight="600">
+                  + POWER ON
+                </text>
+
+                <!-- USB-C label -->
+                <path
+                  d="M153 151H128"
+                  stroke="currentColor"
+                  stroke-width="1.2"
+                  stroke-opacity="0.45"
+                />
+                <text x="16" y="148" fill="currentColor" font-size="10.5" font-weight="550">
+                  Connect USB-C
+                </text>
+                <text x="16" y="162" fill="currentColor" font-size="10" fill-opacity="0.65">
+                  data cable
+                </text>
+              </svg>
+              <figcaption id="boot-figure-caption" class="diagram-caption">
+                <strong>1.</strong> STILL/MOVIE → MOVIE · <strong>2.</strong> FLASH → ON ·
+                <strong>3.</strong> Hold PLAY + POWER ON, connect USB&#8209;C.
+              </figcaption>
+            </figure>
+
+            <details class="tech-details">
+              <summary>Camera started normally?</summary>
+              <ul class="troubleshoot-list">
+                <li>
+                  Confirm the prepared SD card (with <code>EnableTest.txt</code>) is inserted and
+                  the camera was fully off first.
+                </li>
+                <li>
+                  Keep <strong>PLAY</strong> held down while flipping <strong>POWER</strong> on, and
+                  check both slide switches are seated firmly.
+                </li>
+                <li>Use a USB-C data cable (charge-only cables will not appear in Chrome).</li>
+              </ul>
+            </details>
+
+            <div class="btn-row">
+              <button id="btn-backup-run" class="btn btn-primary" type="button">
+                1. Connect &amp; back up
+              </button>
+              <button id="btn-backup-verify-sd" class="btn" type="button">
+                2. Save backup .zip from SD…
+              </button>
+              <button id="btn-backup-load-zip" class="link-btn" type="button">
+                Load existing .zip
+              </button>
+              <input
+                id="input-backup-zip"
+                class="sr-only"
+                type="file"
+                accept=".zip,application/zip"
+              />
+            </div>
+
+            <div id="backup-progress" class="progress-block" hidden>
+              <div class="progress-meta">
+                <span id="backup-progress-label">Reading camera backup…</span>
+                <span id="backup-progress-pct">0%</span>
+              </div>
+              <progress id="backup-progress-bar" class="meter" value="0" max="1000"></progress>
+            </div>
+
+            <div id="backup-status" class="callout" role="status" hidden>
+              <p class="callout-title" id="backup-status-title"></p>
+              <p id="backup-status-body"></p>
+              <div id="backup-status-actions" class="callout-actions" hidden>
+                <button id="btn-backup-retry-alt" class="btn btn-sm btn-primary" type="button" hidden>
+                  Retry backup (alternate method)
+                </button>
+                <button id="btn-backup-help" class="btn btn-sm" type="button" hidden>
+                  Report issue
+                </button>
+              </div>
+              <details id="backup-tech-wrap" class="tech-details" hidden>
+                <summary>Technical details</summary>
+                <pre id="backup-tech" class="code-preview"></pre>
+              </details>
+            </div>
+          </div>
+
+          <!-- Stage B: Pre-install risk/battery gates + Path 2B unlock + on-camera finish -->
+          <div class="sheet-section">
+            <div class="section-head">
+              <h3>Unlock &amp; install</h3>
+              <span id="install-step-state" class="section-state">Awaiting backup</span>
+            </div>
+
+            <ul class="gate-strip" aria-label="Safety checks">
+              <li id="gate-fw" class="gate-chip">
+                <span class="gate-mark" aria-hidden="true">·</span>
+                <span>Firmware</span>
+              </li>
+              <li id="gate-sd" class="gate-chip">
+                <span class="gate-mark" aria-hidden="true">·</span>
+                <span>SD verified</span>
+              </li>
+              <li id="gate-backup" class="gate-chip">
+                <span class="gate-mark" aria-hidden="true">·</span>
+                <span>Backup .zip</span>
+              </li>
+              <li id="gate-raw" class="gate-chip">
+                <span class="gate-mark" aria-hidden="true">·</span>
+                <span>Sensor check</span>
+              </li>
+            </ul>
+
+            <div id="missing-gate-actions" class="missing-gate-actions" hidden>
+              <button id="btn-restage-sd" class="btn btn-sm" type="button" hidden>
+                Stage FPUPDATE.DAT to SD card…
+              </button>
+              <button id="btn-verify-gate-raw" class="btn btn-sm" type="button" hidden>
+                Verify test .RAW from camera…
+              </button>
+              <button id="btn-open-trial-inline" class="link-btn" type="button" hidden>
+                Capture test .RAW in memory
+              </button>
+              <input
+                id="input-gate-raw"
+                class="sr-only"
+                type="file"
+                accept=".raw,.RAW,application/octet-stream"
+              />
+            </div>
+
+            <ol class="steps-compact">
+              <li>
+                <span>
+                  In Service Mode, enable option <strong>14 (USB MODE)</strong> once, then power
+                  off. (You will return it to its factory default right after updating.)
+                </span>
+              </li>
+              <li>
+                <span>
+                  With the verified SD card (<strong>1 GB+ free</strong>) and battery at
+                  <strong>80%+</strong>, power the camera <strong>on normally</strong> — without
+                  opening <code>FIRMWARE</code> yet — and connect USB-C.
+                </span>
+              </li>
+              <li>
+                <span>
+                  Confirm below and click <strong>Unlock camera</strong>, then unplug USB-C while
+                  keeping the camera <strong>ON</strong> and run
+                  <strong>MENU → SET UP → USER SETTING → FIRMWARE</strong> (~90 s–2 min).
+                </span>
+              </li>
+            </ol>
+
+            <label class="check-row">
+              <input id="chk-battery-ready" type="checkbox" />
+              <span>
+                <strong>Battery 80%+ &amp; backup saved:</strong> My
+                <code>x.5-backup-xhalf-*.zip</code> is saved, the camera was just freshly powered on
+                normally (without opening <code>FIRMWARE</code>) with the verified SD card, 1 GB+
+                free, and at least 80% battery, and I will keep power uninterrupted during the
+                update.
+              </span>
+            </label>
+
+            <label class="check-row">
+              <input id="chk-risk-ack" type="checkbox" />
+              <span>
+                <strong>Risk &amp; warranty acknowledgement:</strong> I understand x.5 is an
+                independent, unofficial tool (not affiliated with FUJIFILM Corporation or Adobe
+                Inc.) provided "as is" without warranty, that modifying firmware is at my own risk,
+                may void the manufacturer warranty, and may cause malfunction or data loss, and that
+                the authors accept no liability.
+              </span>
+            </label>
+
+            <div class="btn-row">
+              <button id="btn-run-install" class="btn btn-primary" type="button" disabled>
+                3. Unlock camera
+              </button>
+            </div>
+
             <div id="install-progress" class="progress-block" hidden>
               <div class="progress-meta">
-                <span id="install-progress-label">Preparing updated firmware…</span>
+                <span id="install-progress-label">Unlocking camera…</span>
                 <span id="install-progress-pct">0%</span>
               </div>
               <progress id="install-progress-bar" class="meter" value="0" max="1000"></progress>
             </div>
 
-            <div id="install-stage-status" class="callout" role="status" hidden>
-              <p class="callout-title" id="install-stage-status-title"></p>
-              <p id="install-stage-status-body"></p>
-              <details id="install-tech-wrap" class="tech-details" hidden>
-                <summary>Show technical details</summary>
-                <pre id="install-tech" class="code-preview"></pre>
-              </details>
-            </div>
-
-            <!-- Final fresh-boot, USB MODE, and battery check before one-time USB update unlock -->
-            <div id="install-commit-box" class="callout callout-warn" hidden>
-              <p class="callout-title">Final checklist before unlocking the camera update</p>
-              <ol class="guide-steps">
-                <li>
-                  <span>
-                    <strong>Enable USB access from the normal menu (once):</strong> In Service Mode,
-                    enable option <strong>14 (USB MODE)</strong> if you have not already, then turn
-                    the camera off. (You'll switch it right back to its factory default when the
-                    update finishes.)
-                  </span>
-                </li>
-                <li>
-                  <span>
-                    <strong>Fresh normal power-on &amp; battery at 80%+:</strong> Insert the
-                    verified SD card (with at least <strong>1 GB of extra free space</strong>) and a
-                    battery at <strong>80% or higher</strong>, turn your X half on normally
-                    <strong>without opening MENU → SET UP → USER SETTING → FIRMWARE first</strong>
-                    (if you already opened it this session, power off and back on first), then
-                    connect USB-C and keep it connected for the brief unlock step below.
-                  </span>
-                </li>
-                <li>
-                  <span>
-                    <strong>Right after the unlock finishes:</strong> Unplug USB-C
-                    <strong>while keeping the camera ON</strong> (do not turn it off or hold
-                    <strong>PLAY</strong>), open
-                    <strong>MENU → SET UP → USER SETTING → FIRMWARE</strong> to start the ~2-minute
-                    update, and do not touch the power switch, battery, or SD card until it
-                    completes.
-                  </span>
-                </li>
-              </ol>
-              <label class="check-row">
-                <input id="chk-battery-ready" type="checkbox" />
-                <span>
-                  My camera battery is at 80% or higher, I just freshly powered the camera on
-                  normally (without opening the FIRMWARE menu yet) with the verified SD card and at
-                  least 1 GB free, and I will keep power uninterrupted throughout the ~2-minute
-                  update.
-                </span>
-              </label>
-              <div class="btn-row">
-                <button id="btn-install-connect" class="btn" type="button">Connect Camera</button>
-                <button id="btn-run-install" class="btn btn-primary" type="button" disabled>
-                  2. Unlock Camera for Update
-                </button>
-              </div>
-            </div>
-
             <div id="install-final-status" class="callout" role="status" hidden>
               <p class="callout-title" id="install-final-status-title"></p>
               <p id="install-final-status-body"></p>
+              <ol id="install-post-steps" class="steps-compact" hidden>
+                <li>
+                  <span>
+                    <strong>Unplug USB-C while keeping the camera ON</strong> (do not turn it off or
+                    hold <strong>PLAY</strong> — powering off clears this one-time unlock without
+                    changing anything).
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    On the camera, open
+                    <strong>MENU → SET UP → USER SETTING → FIRMWARE</strong> and confirm the update.
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <strong>Wait ~90 seconds to 2 minutes</strong> untouched — do not touch the
+                    power switch, battery, or SD card until it finishes.
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    Return Service Mode option <strong>14 (USB MODE)</strong> to its factory
+                    default, power off, and remove the temporary files
+                    (<code>FPUPDATE.DAT</code>, <code>EnableTest.txt</code>,
+                    <code>X5_BACKUP/</code>) from your SD card.
+                  </span>
+                </li>
+              </ol>
               <div id="install-final-status-actions" class="callout-actions" hidden>
-                <button id="btn-cleanup-sd" class="btn btn-sm" type="button" hidden>
-                  Clean temporary setup files off SD card…
+                <button id="btn-cleanup-sd" class="btn btn-sm btn-primary" type="button" hidden>
+                  Clean temporary SD files…
+                </button>
+                <button id="btn-goto-ready" class="btn btn-sm" type="button" hidden>
+                  Continue to Step 3 →
                 </button>
                 <button id="btn-install-help" class="btn btn-sm" type="button" hidden>
-                  Get help with this issue
+                  Report issue
                 </button>
               </div>
             </div>
-          </div>
-
-          <!-- 4B. Restore Original Fujifilm Firmware (always accessible with only Step 1 file) -->
-          <div id="subpanel-restore" role="tabpanel" aria-labelledby="mode-btn-restore" hidden>
-            <p>
-              Return your X half to 100% original, unmodified Fujifilm Ver. 2.00 firmware at any
-              time using Fujifilm's built-in firmware update screen — no USB cable required. Only
-              your verified official <code>FPUPDATE.DAT</code> from Step 1 is needed.
-            </p>
-
-            <div class="btn-row">
-              <button id="btn-stage-restore" class="btn btn-primary" type="button">
-                Copy &amp; Verify Original FPUPDATE.DAT to SD Card…
-              </button>
-              <button id="btn-verify-restore-file" class="btn" type="button">
-                Verify FPUPDATE.DAT already on SD card…
-              </button>
-              <input
-                id="input-restore-readback"
-                class="sr-only"
-                type="file"
-                accept=".dat,.DAT,application/octet-stream"
-              />
-            </div>
-
-            <div id="restore-progress" class="progress-block" hidden>
-              <div class="progress-meta">
-                <span id="restore-progress-label">Verifying original firmware…</span>
-                <span id="restore-progress-pct">0%</span>
-              </div>
-              <progress id="restore-progress-bar" class="meter" value="0" max="1000"></progress>
-            </div>
-
-            <div id="restore-status" class="callout" role="status" hidden>
-              <p class="callout-title" id="restore-status-title"></p>
-              <p id="restore-status-body"></p>
-              <div id="restore-status-actions" class="callout-actions" hidden>
-                <button id="btn-restore-help" class="btn btn-sm" type="button">
-                  Get help with this issue
-                </button>
-              </div>
-            </div>
-
-            <ol class="guide-steps">
-              <li>
-                <span>
-                  <strong>Safely eject the SD card</strong> (make sure no old
-                  <code>firmware.brn</code> or <code>EnableTest.txt</code> files remain on it — the
-                  button above removes them automatically) and insert it into your camera with a
-                  battery at 80% or higher.
-                </span>
-              </li>
-              <li>
-                <span>
-                  Hold down your camera's <strong>PLAY</strong> button (with
-                <strong>STILL / MOVIE</strong> set to <strong>STILL</strong>,
-                <strong>FLASH</strong> turned <strong>OFF</strong>, and at least 80% battery) while
-                turning the
-                  camera on to open Fujifilm's official firmware update screen.
-                </span>
-              </li>
-              <li>
-                <span>
-                  Select <strong>BODY</strong>, confirm <strong>OK</strong>, and wait until the
-                  camera displays complete. Turn the camera off and back on — it is now completely
-                  back to factory-original Fujifilm Ver. 2.00.
-                </span>
-              </li>
-            </ol>
-
-            <div class="btn-row"></div>
-
-            <!-- Emergency SD-card boot recovery (§5.5) -->
-            <details class="disclosure">
-              <summary>Camera won't turn on after an interrupted update? Emergency recovery</summary>
-              <div class="disclosure-body">
-                <p>
-                  The X half has a built-in recovery loader that automatically restores stock
-                  firmware from a <strong>FAT32-formatted SD card</strong> (32 GB or smaller SDHC
-                  card formatted as FAT32/MS-DOS — not exFAT). Insert a clean FAT32 SD card and
-                  prepare it from your verified Step 1 <code>FPUPDATE.DAT</code>:
-                </p>
-                <div class="btn-row">
-                  <button id="btn-stage-emergency" class="btn" type="button">
-                    Prepare &amp; Verify Emergency Recovery SD Card…
-                  </button>
-                  <button id="btn-verify-emergency-file" class="btn" type="button" hidden>
-                    Re-read recovery firmware.brn from SD card…
-                  </button>
-                  <input
-                    id="input-emergency-readback"
-                    class="sr-only"
-                    type="file"
-                    accept=".brn,.BRN,application/octet-stream"
-                  />
-                </div>
-                <ol class="guide-steps">
-                  <li>
-                    <span>
-                      Safely eject the FAT32 recovery card, insert it alongside a freshly charged
-                      battery (50% or higher), and turn the camera on without holding any buttons.
-                    </span>
-                  </li>
-                  <li>
-                    <span>
-                      Leave the camera untouched for 3–5 minutes while it restores original
-                      firmware automatically, then turn it off and remove or delete
-                      <code>firmware.brn</code> from the recovery card immediately so it does not
-                      repeat on the next power-on.
-                    </span>
-                  </li>
-                </ol>
-              </div>
-            </details>
-
-            <!-- Optional per-camera calibration restore from saved safety backup -->
-            <details class="disclosure">
-              <summary>Need to restore your camera's factory calibration files?</summary>
-              <div class="disclosure-body">
-                <p>
-                  Normal installs and factory firmware restores never erase your camera's
-                  calibration. Only use this if you had to use emergency recovery and still need to
-                  restore calibration from your saved Step 3 backup <code>.zip</code>: unpack the
-                  <code>VFS/</code> folder into <code>X5_BACKUP/VFS/</code> on an SD card prepared
-                  in Step 1, load your backup <code>.zip</code> in Step 3, connect your camera over
-                  USB-C, and run the button below.
-                </p>
-                <div class="btn-row">
-                  <button id="btn-restore-connect" class="btn btn-sm" type="button">
-                    Connect Camera
-                  </button>
-                  <button id="btn-restore-calibration" class="btn btn-sm" type="button">
-                    Restore Calibration from Backup
-                  </button>
-                </div>
-              </div>
-            </details>
           </div>
         </div>
 
-        <div class="step-footer">
-          <button class="btn" type="button" data-goto="backup">← Back: Back Up Camera</button>
-          <button class="btn btn-primary" type="button" data-goto="convert">
-            Next: Convert RAW Photos to DNG →
-          </button>
+        <div class="step-next">
+          <button class="btn" type="button" data-goto="prepare">← Prepare</button>
+          <button class="btn" type="button" data-goto="ready">Next: You're Ready →</button>
         </div>
       </section>
 
-      <!-- ======================================================================== -->
-      <!-- STEP 5: CONVERT RAW PHOTOS TO ADOBE DNG (100% OFFLINE, ALL BROWSERS)      -->
-      <!-- ======================================================================== -->
-      <section id="panel-convert" class="step-panel" aria-labelledby="heading-convert" hidden>
-        <!-- Per-camera lens calibration bar -->
-        <div class="card card-subtle">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Camera lens profile · Optional · Remembered on this device</p>
-              <h3 id="cal-heading">Standard X half color profile ready</h3>
+      <!-- ====================================================================== -->
+      <!-- STEP 3 — YOU'RE READY (HOW TO USE x.5 & WHAT YOUR DNG CONTAINS)        -->
+      <!-- ====================================================================== -->
+      <section id="panel-ready" class="step-panel" aria-labelledby="heading-ready" hidden>
+        <div class="sheet">
+          <div class="sheet-section">
+            <div class="section-head">
+              <h2 id="heading-ready">Shooting with x.5</h2>
+              <span id="ready-mode-tag" class="section-state">v2.0.0-x.5.1</span>
             </div>
-            <span id="cal-badge" class="tag">Neutral lens profile</span>
+
+            <!-- Minimalist paired diagram: X half shooting UI + non-destructive DNG 1.4 stack -->
+            <figure class="diagram-figure" aria-labelledby="ready-figure-caption">
+              <svg
+                class="diagram-svg"
+                viewBox="0 0 600 184"
+                fill="none"
+                role="img"
+                aria-label="X half IMAGE SIZE options (L+RAW, L, S), live-view RAW indicator, and non-destructive Adobe DNG 1.4 output structure."
+              >
+                <!-- Left: IMAGE SIZE menu card -->
+                <rect
+                  x="20"
+                  y="20"
+                  width="162"
+                  height="144"
+                  rx="8"
+                  fill="#ffffff"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-opacity="0.7"
+                />
+                <text
+                  x="34"
+                  y="42"
+                  fill="currentColor"
+                  fill-opacity="0.55"
+                  font-size="9.5"
+                  font-weight="600"
+                  letter-spacing="0.06em"
+                >
+                  IMAGE SIZE
+                </text>
+                <path
+                  d="M20 52H182"
+                  stroke="currentColor"
+                  stroke-width="1"
+                  stroke-opacity="0.16"
+                />
+                <rect
+                  x="30"
+                  y="62"
+                  width="142"
+                  height="26"
+                  rx="4"
+                  fill="#fcf4f0"
+                  stroke="#b83a14"
+                  stroke-width="1.2"
+                />
+                <text x="42" y="79" fill="#b83a14" font-size="11" font-weight="650">
+                  L + RAW
+                </text>
+                <circle cx="158" cy="75" r="3" fill="#b83a14" />
+                <text x="42" y="109" fill="currentColor" fill-opacity="0.7" font-size="11">
+                  L
+                </text>
+                <text x="42" y="135" fill="currentColor" fill-opacity="0.7" font-size="11">
+                  S
+                </text>
+
+                <!-- Center: X half 3:4 vertical live-view screen with RAW badge -->
+                <rect
+                  x="218"
+                  y="14"
+                  width="116"
+                  height="156"
+                  rx="8"
+                  fill="#ffffff"
+                  stroke="currentColor"
+                  stroke-width="1.5"
+                />
+                <!-- Subtle 3:4 composition lines -->
+                <path
+                  d="M256.7 14V170M295.3 14V170M218 66H334M218 118H334"
+                  stroke="currentColor"
+                  stroke-width="0.8"
+                  stroke-opacity="0.1"
+                />
+                <!-- Live-view RAW badge -->
+                <rect
+                  x="228"
+                  y="24"
+                  width="36"
+                  height="16"
+                  rx="3"
+                  fill="#171614"
+                />
+                <text
+                  x="246"
+                  y="35.2"
+                  text-anchor="middle"
+                  fill="#ffffff"
+                  font-size="8.8"
+                  font-weight="700"
+                  letter-spacing="0.05em"
+                >
+                  RAW
+                </text>
+                <!-- Subtle AF box -->
+                <rect
+                  x="262"
+                  y="78"
+                  width="28"
+                  height="28"
+                  stroke="currentColor"
+                  stroke-width="1"
+                  stroke-opacity="0.35"
+                />
+                <!-- Bottom exposure strip -->
+                <text
+                  x="228"
+                  y="158"
+                  fill="currentColor"
+                  fill-opacity="0.55"
+                  font-size="8.8"
+                  font-weight="500"
+                >
+                  1/250  F2.8  ISO 200
+                </text>
+
+                <!-- Quiet arrow to DNG container -->
+                <path
+                  d="M350 92H376"
+                  stroke="currentColor"
+                  stroke-width="1.2"
+                  stroke-opacity="0.4"
+                />
+                <path
+                  d="M372 88L377 92L372 96"
+                  stroke="currentColor"
+                  stroke-width="1.2"
+                  stroke-opacity="0.4"
+                />
+
+                <!-- Right: DSCFxxxx.DNG non-destructive layers -->
+                <rect
+                  x="392"
+                  y="20"
+                  width="188"
+                  height="144"
+                  rx="8"
+                  fill="#ffffff"
+                  stroke="currentColor"
+                  stroke-width="1.3"
+                  stroke-opacity="0.7"
+                />
+                <text
+                  x="406"
+                  y="42"
+                  fill="currentColor"
+                  font-size="10.5"
+                  font-weight="650"
+                >
+                  DSCF0001.DNG
+                </text>
+                <text
+                  x="566"
+                  y="42"
+                  text-anchor="end"
+                  fill="currentColor"
+                  fill-opacity="0.5"
+                  font-size="9"
+                >
+                  DNG 1.4
+                </text>
+                <path
+                  d="M392 52H580"
+                  stroke="currentColor"
+                  stroke-width="1"
+                  stroke-opacity="0.16"
+                />
+                <text x="406" y="74" fill="currentColor" font-size="10" font-weight="550">
+                  16-bit linear Bayer RAW
+                </text>
+                <text x="406" y="96" fill="currentColor" fill-opacity="0.72" font-size="9.8">
+                  + Per-camera lens shading
+                </text>
+                <text x="406" y="118" fill="currentColor" fill-opacity="0.72" font-size="9.8">
+                  + Lens distortion &amp; CA
+                </text>
+                <text x="406" y="140" fill="currentColor" fill-opacity="0.72" font-size="9.8">
+                  + Color &amp; recipe metadata
+                </text>
+              </svg>
+              <figcaption id="ready-figure-caption" class="diagram-caption">
+                Current beta saves paired <code>.JPG</code> + <code>.RAW</code> for one-click
+                offline <code>.DNG</code> export; in-camera <code>IMAGE SIZE → L+RAW / L / S</code>,
+                the live-view <code>RAW</code> badge, and direct <code>.DNG</code> writing arrive in
+                the next update.
+              </figcaption>
+            </figure>
+
+            <!-- Active workflow for v2.0.0-x.5.1 (Patch P1: paired .RAW + 1-click offline DNG) -->
+            <div id="ready-mode-beta">
+              <ol class="steps-compact">
+                <li>
+                  <span>
+                    <strong>Shoot normally:</strong> Every still photo saves your Fujifilm
+                    <code>DSCFxxxx.JPG</code> alongside an untouched 12-bit
+                    <code>DSCFxxxx.RAW</code> (~2–3 seconds per shot; Long Exposure NR also saves a
+                    paired <code>.DAK</code> dark frame).
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <strong>Export Adobe DNG 1.4 offline:</strong> Drop your <code>.RAW</code> (and
+                    matching <code>.JPG</code>) files into the converter below — your camera's
+                    factory lens calibration from Step 2 is applied automatically.
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <strong>Edit non-destructively:</strong> Open in Lightroom, Camera Raw, Capture
+                    One, Apple Photos, or Darktable.
+                  </span>
+                </li>
+              </ol>
+
+              <div class="btn-row">
+                <button id="btn-ready-open-convert" class="btn btn-primary" type="button">
+                  Open RAW → DNG converter
+                </button>
+              </div>
+
+              <p class="subtle-note" id="ready-upcoming-note">
+                <strong>Next firmware update:</strong> Toggle
+                <code>IMAGE SIZE → L+RAW / L / S</code> directly in your camera menu (with a
+                live-view <code>RAW</code> badge when active) to save calibrated
+                <code>DSCFxxxx.DNG</code> files straight to the SD card — no conversion step needed.
+              </p>
+            </div>
+
+            <!-- Active workflow once `SITE_CONFIG.nativeInCameraDng` is flipped true -->
+            <div id="ready-mode-native" hidden>
+              <ol class="steps-compact">
+                <li>
+                  <span>
+                    <strong>Select <code>IMAGE SIZE → L+RAW</code></strong> in your camera's
+                    shooting menu (or switch back to <code>L</code> or <code>S</code> anytime for
+                    JPEG-only).
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <strong>Confirm the live-view <code>RAW</code> badge</strong> and shoot normally
+                    — each photo writes your Fujifilm <code>DSCFxxxx.JPG</code> plus a native
+                    <code>DSCFxxxx.DNG</code> directly to the SD card.
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    <strong>Edit directly</strong> in Lightroom, Camera Raw, Capture One, Apple
+                    Photos, or Darktable — no conversion step needed.
+                  </span>
+                </li>
+              </ol>
+            </div>
           </div>
-          <p id="cal-body">
-            You can convert RAW photos right away. If you add your Step 3 safety backup
-            <code>.zip</code> (or <code>LSCIQ.BIN</code>) once, x.5 remembers your camera's exact
-            factory lens-shading calibration in this browser for accurate corner brightness on
-            every photo.
-          </p>
-          <div class="btn-row">
-            <button id="btn-load-cal" class="btn btn-sm" type="button">
-              Add camera backup .zip or calibration…
-            </button>
-            <button id="btn-forget-cal" class="btn btn-sm" type="button" hidden>
-              Forget saved calibration
-            </button>
-            <input
-              id="input-cal-file"
-              class="sr-only"
-              type="file"
-              accept=".zip,.bin,.BIN,application/zip,application/octet-stream"
-            />
+
+          <!-- What non-destructive x.5 DNG delivers -->
+          <div class="sheet-section">
+            <div class="section-head">
+              <h3>What your DNG contains</h3>
+              <span class="section-state">Non-destructive</span>
+            </div>
+            <dl class="spec-list">
+              <div class="spec-row">
+                <dt>Untouched pixels</dt>
+                <dd>
+                  Linear 12-bit Bayer sensor data in uncompressed 16-bit Adobe DNG 1.4 — zero
+                  baked-in denoising or sharpening, with paired <code>.DAK</code> dark-frame cleanup
+                  on long exposures.
+                </dd>
+              </div>
+              <div class="spec-row">
+                <dt>Per-camera shading</dt>
+                <dd>
+                  Your X half's own factory <code>LSCIQ.BIN</code> vignetting and color-shading map
+                  embedded as a reversible DNG <code>GainMap</code> (<code>OpcodeList2</code>).
+                </dd>
+              </div>
+              <div class="spec-row">
+                <dt>Lens optics</dt>
+                <dd id="ready-spec-optics">
+                  Reversible <code>LENIQ.BIN</code> rectilinear distortion metadata
+                  (<code>OpcodeList3</code> when loaded from your backup), with lateral chromatic
+                  aberration tags joining in native <code>.DNG</code>.
+                </dd>
+              </div>
+              <div class="spec-row">
+                <dt>Color &amp; recipe</dt>
+                <dd id="ready-spec-color">
+                  Calibrated dual-illuminant (StdA / D65) color matrices plus shutter, ISO, white
+                  balance, and lens EXIF from paired <code>.JPG</code> files; active Film Simulation
+                  and recipe profile metadata join in native <code>.DNG</code>.
+                </dd>
+              </div>
+            </dl>
+            <p class="subtle-note">
+              Want to return to stock? Use
+              <button id="btn-ready-open-restore" class="link-btn" type="button">
+                Restore factory firmware
+              </button>
+              below anytime — no USB cable required.
+            </p>
           </div>
         </div>
 
-        <!-- Photo picker & batch DNG converter -->
-        <div class="card">
-          <div class="card-header">
-            <div>
-              <p class="card-eyebrow">Step 5 · Works offline on every browser</p>
-              <h2 id="heading-convert">Convert RAW photos to Adobe DNG</h2>
-            </div>
-          </div>
-          <p>
-            Turns your X half <code>DSCFxxxx.RAW</code> captures into standard, verified
-            <strong>Adobe DNG 1.4</strong> files ready for Lightroom, Camera Raw, Capture One,
-            Apple Photos, and Darktable. When matching <code>.JPG</code> files are selected
-            alongside your <code>.RAW</code> files, shutter speed, ISO, date, and lens metadata are
-            carried over automatically. Your original files are never modified or deleted.
-          </p>
+        <div class="step-next">
+          <button class="btn" type="button" data-goto="install">← Back Up &amp; Install</button>
+        </div>
+      </section>
 
-          <div id="dng-dropzone" class="dropzone">
-            <div class="dropzone-title">Drop your .RAW photos here (plus matching .JPG files)</div>
-            <div class="dropzone-hint">
-              Or pick your SD card to find every RAW photo in <code>DCIM/</code> automatically.
-              Processed one photo at a time — entirely on your device.
-            </div>
-            <div class="btn-row">
-              <button id="btn-pick-raw-files" class="btn btn-primary" type="button">
-                Choose photos…
-              </button>
-              <button id="btn-pick-raw-sd" class="btn" type="button">
-                Open SD card or photo folder…
-              </button>
-            </div>
-            <input
-              id="input-raw-files"
-              class="sr-only"
-              type="file"
-              multiple
-              accept=".raw,.RAW,.jpg,.JPG,.jpeg,.JPEG,.dak,.DAK"
-            />
-          </div>
-
-          <div class="check-grid">
-            <label class="check-row">
-              <input id="chk-dng-skip-existing" type="checkbox" checked />
-              <span>Skip photos already converted in destination folder</span>
-            </label>
-            <label class="check-row">
-              <input id="chk-dng-dak" type="checkbox" checked />
-              <span>Apply dark-frame cleanup automatically when paired</span>
-            </label>
-            <label class="check-row">
-              <input id="chk-dng-warp" type="checkbox" />
-              <span>Embed lens distortion correction (when loaded from backup)</span>
-            </label>
-          </div>
-
-          <div class="btn-row">
-            <button id="btn-convert-all" class="btn btn-primary" type="button" disabled>
-              Convert all to DNG
-            </button>
-            <button id="btn-pick-dng-outdir" class="btn" type="button" hidden>
-              Choose destination folder…
-            </button>
-            <button id="btn-cancel-dng" class="btn" type="button" hidden>Stop batch</button>
-            <button id="btn-clear-dng" class="btn" type="button" hidden>Clear list</button>
-            <span id="dng-outdir-label" class="tag" hidden></span>
-          </div>
-
-          <div id="dng-progress" class="progress-block" hidden>
-            <div class="progress-meta">
-              <span id="dng-progress-label">Converting photos…</span>
-              <span id="dng-progress-pct">0%</span>
-            </div>
-            <progress id="dng-progress-bar" class="meter" value="0" max="1000"></progress>
-          </div>
-
-          <div id="dng-status" class="callout" role="status" hidden>
-            <p class="callout-title" id="dng-status-title"></p>
-            <p id="dng-status-body"></p>
-            <div id="dng-status-actions" class="callout-actions" hidden>
-              <button id="btn-dng-help" class="btn btn-sm" type="button">
-                Get help with this issue
-              </button>
-            </div>
-          </div>
-
-          <div id="dng-queue-wrap" hidden>
-            <div class="queue-header">
-              <h3 id="dng-queue-heading">Selected photos</h3>
-              <span id="dng-queue-summary" class="tag"></span>
-            </div>
-            <ul id="dng-queue-list" class="queue-list" aria-label="RAW photo conversion list"></ul>
-          </div>
+      <!-- ====================================================================== -->
+      <!-- QUIET SECONDARY TOOLS (OPTIONAL / RECOVERY / OFFLINE CONVERTER)        -->
+      <!-- ====================================================================== -->
+      <section id="optional-tools" class="quiet-section" aria-labelledby="heading-optional">
+        <div class="quiet-header">
+          <h2 id="heading-optional" class="eyebrow">Optional tools</h2>
         </div>
 
-        <div class="step-footer">
-          <button class="btn" type="button" data-goto="install">← Back: Install or Restore</button>
-          <button class="btn" type="button" data-goto="prepare">Back to Step 1</button>
+        <div class="tool-list">
+          <!-- (a) Try RAW in memory first (Tier-0 RAM-only trial, zero install) -->
+          <details id="drawer-trial" class="tool-drawer" data-drawer="trial">
+            <summary>
+              <span class="drawer-label">
+                <span class="drawer-title">Try RAW in memory first</span>
+                <span class="drawer-hint">No install · resets on power-off</span>
+              </span>
+              <span class="drawer-icon" aria-hidden="true"></span>
+            </summary>
+            <div class="drawer-body">
+              <p class="section-copy">
+                Turns on paired <code>.JPG</code> + <code>.RAW</code> capture in temporary memory
+                only — zero flash changes. Insert a prepared SD card, boot in Service Mode, connect
+                USB-C, and turn it on; powering the camera off restores stock behavior immediately.
+              </p>
+              <div class="btn-row">
+                <button id="btn-trial-enable" class="btn btn-primary btn-sm" type="button">
+                  Enable temporary RAW
+                </button>
+                <button id="btn-trial-snap" class="btn btn-sm" type="button">
+                  Take test shot
+                </button>
+                <button id="btn-trial-disable" class="btn btn-sm" type="button">Turn off</button>
+                <button id="btn-trial-prep-sd" class="link-btn" type="button">
+                  Prepare SD (trial only)
+                </button>
+                <button id="btn-pick-trial-raw" class="link-btn" type="button">
+                  Verify a .RAW file
+                </button>
+                <input
+                  id="input-trial-raw"
+                  class="sr-only"
+                  type="file"
+                  accept=".raw,.RAW,application/octet-stream"
+                />
+              </div>
+
+              <div id="trial-progress" class="progress-block" hidden>
+                <div class="progress-meta">
+                  <span id="trial-progress-label">Talking to camera…</span>
+                  <span id="trial-progress-pct">0%</span>
+                </div>
+                <progress id="trial-progress-bar" class="meter" value="0" max="1000"></progress>
+              </div>
+
+              <div id="trial-status" class="callout" role="status" hidden>
+                <p class="callout-title" id="trial-status-title"></p>
+                <p id="trial-status-body"></p>
+                <div id="trial-status-actions" class="callout-actions" hidden>
+                  <button id="btn-trial-clean-sd" class="btn btn-sm btn-primary" type="button" hidden>
+                    Remove old update file &amp; prepare
+                  </button>
+                  <button id="btn-trial-help" class="btn btn-sm" type="button" hidden>
+                    Report issue
+                  </button>
+                </div>
+              </div>
+            </div>
+          </details>
+
+          <!-- (b) Offline RAW -> DNG converter (works immediately on Safari/Firefox/Windows) -->
+          <details id="drawer-convert" class="tool-drawer" data-drawer="convert">
+            <summary>
+              <span class="drawer-label">
+                <span class="drawer-title">Offline RAW → DNG converter</span>
+                <span id="convert-drawer-hint" class="drawer-hint"
+                  >Works in any browser, including Safari, Firefox &amp; Windows</span
+                >
+              </span>
+              <span class="drawer-icon" aria-hidden="true"></span>
+            </summary>
+            <div class="drawer-body">
+              <p class="section-copy">
+                Convert X half <code>DSCFxxxx.RAW</code> files (with optional paired
+                <code>.JPG</code> EXIF and <code>.DAK</code> dark frames) to verified, uncompressed
+                16-bit Adobe DNG 1.4 — entirely on your device. Originals are never modified.
+              </p>
+
+              <div class="cal-bar">
+                <span id="cal-summary">Standard X half color profile · neutral lens profile</span>
+                <span class="cal-bar-actions">
+                  <button id="btn-load-cal" class="link-btn" type="button">
+                    Load backup .zip or calibration
+                  </button>
+                  <button id="btn-forget-cal" class="link-btn" type="button" hidden>Forget</button>
+                </span>
+                <input
+                  id="input-cal-file"
+                  class="sr-only"
+                  type="file"
+                  accept=".zip,.bin,.BIN,application/zip,application/octet-stream"
+                />
+              </div>
+
+              <div id="dng-dropzone" class="dropzone">
+                <div class="dropzone-title">Drop .RAW photos (plus matching .JPG files)</div>
+                <div class="dropzone-hint">
+                  Or scan an SD card's <code>DCIM/</code> folder directly.
+                </div>
+                <div class="btn-row">
+                  <button id="btn-pick-raw-files" class="btn btn-primary btn-sm" type="button">
+                    Choose photos…
+                  </button>
+                  <button id="btn-pick-raw-sd" class="btn btn-sm" type="button">
+                    Scan SD card…
+                  </button>
+                </div>
+                <input
+                  id="input-raw-files"
+                  class="sr-only"
+                  type="file"
+                  multiple
+                  accept=".raw,.RAW,.jpg,.JPG,.jpeg,.JPEG,.dak,.DAK"
+                />
+              </div>
+
+              <div class="check-stack">
+                <label class="check-inline">
+                  <input id="chk-dng-dak" type="checkbox" checked />
+                  <span>Subtract paired dark frame (<code>.DAK</code>) when present</span>
+                </label>
+                <label class="check-inline">
+                  <input id="chk-dng-warp" type="checkbox" disabled />
+                  <span>Embed <code>LENIQ.BIN</code> lens distortion metadata (from backup)</span>
+                </label>
+                <label class="check-inline">
+                  <input id="chk-dng-skip-existing" type="checkbox" checked />
+                  <span>Skip existing <code>.DNG</code> files in destination folder</span>
+                </label>
+              </div>
+
+              <div class="btn-row">
+                <button id="btn-convert-all" class="btn btn-primary btn-sm" type="button" disabled>
+                  Convert to DNG
+                </button>
+                <button id="btn-pick-dng-outdir" class="btn btn-sm" type="button" hidden>
+                  Destination folder…
+                </button>
+                <button id="btn-cancel-dng" class="btn btn-sm" type="button" hidden>Stop</button>
+                <button id="btn-clear-dng" class="link-btn" type="button" hidden>Clear</button>
+                <span id="dng-outdir-label" class="tag" hidden></span>
+              </div>
+
+              <div id="dng-progress" class="progress-block" hidden>
+                <div class="progress-meta">
+                  <span id="dng-progress-label">Converting…</span>
+                  <span id="dng-progress-pct">0%</span>
+                </div>
+                <progress id="dng-progress-bar" class="meter" value="0" max="1000"></progress>
+              </div>
+
+              <div id="dng-status" class="callout" role="status" hidden>
+                <p class="callout-title" id="dng-status-title"></p>
+                <p id="dng-status-body"></p>
+                <div id="dng-status-actions" class="callout-actions" hidden>
+                  <button id="btn-dng-help" class="btn btn-sm" type="button">Report issue</button>
+                </div>
+              </div>
+
+              <div id="dng-queue-wrap" class="queue-wrap" hidden>
+                <div class="queue-header">
+                  <span class="field-label">Queue</span>
+                  <span id="dng-queue-summary" class="tag"></span>
+                </div>
+                <ul
+                  id="dng-queue-list"
+                  class="queue-list"
+                  aria-label="RAW photo conversion queue"
+                ></ul>
+              </div>
+            </div>
+          </details>
+
+          <!-- (c) Restore factory firmware -->
+          <details id="drawer-restore" class="tool-drawer" data-drawer="restore">
+            <summary>
+              <span class="drawer-label">
+                <span class="drawer-title">Restore factory firmware</span>
+                <span class="drawer-hint">Original Fujifilm Ver. 2.00 · no USB cable needed</span>
+              </span>
+              <span class="drawer-icon" aria-hidden="true"></span>
+            </summary>
+            <div class="drawer-body">
+              <p class="section-copy">
+                Return to unmodified official Fujifilm Ver. 2.00 firmware anytime. Verify official
+                <code>FPUPDATE.DAT</code> in Step 1, write it cleanly to your SD card below (any
+                <code>firmware.brn</code>, old <code>FPUPDATE.DAT</code>, or
+                <code>EnableTest.txt</code> is removed first), then eject.
+              </p>
+              <div class="btn-row">
+                <button id="btn-stage-restore" class="btn btn-primary btn-sm" type="button" disabled>
+                  Copy &amp; verify stock FPUPDATE.DAT to SD…
+                </button>
+                <button id="btn-verify-restore-file" class="btn btn-sm" type="button">
+                  Verify FPUPDATE.DAT on SD…
+                </button>
+                <input
+                  id="input-restore-readback"
+                  class="sr-only"
+                  type="file"
+                  accept=".dat,.DAT,application/octet-stream"
+                />
+              </div>
+
+              <div id="restore-progress" class="progress-block" hidden>
+                <div class="progress-meta">
+                  <span id="restore-progress-label">Copying original firmware…</span>
+                  <span id="restore-progress-pct">0%</span>
+                </div>
+                <progress id="restore-progress-bar" class="meter" value="0" max="1000"></progress>
+              </div>
+
+              <div id="restore-status" class="callout" role="status" hidden>
+                <p class="callout-title" id="restore-status-title"></p>
+                <p id="restore-status-body"></p>
+                <div id="restore-status-actions" class="callout-actions" hidden>
+                  <button id="btn-restore-help" class="btn btn-sm" type="button">
+                    Report issue
+                  </button>
+                </div>
+              </div>
+
+              <ol class="steps-compact">
+                <li>
+                  <span>
+                    Insert the SD card and a battery at <strong>80%+</strong>, with
+                    <strong>STILL/MOVIE → STILL</strong> and <strong>FLASH → OFF</strong>.
+                  </span>
+                </li>
+                <li>
+                  <span>
+                    Hold <strong>PLAY</strong> while powering on and confirm Fujifilm's standard
+                    firmware update (~2 minutes), then delete <code>FPUPDATE.DAT</code>.
+                  </span>
+                </li>
+              </ol>
+            </div>
+          </details>
+
+          <!-- (d) Emergency SD recovery (`firmware.brn`) -->
+          <details id="drawer-recovery" class="tool-drawer" data-drawer="recovery">
+            <summary>
+              <span class="drawer-label">
+                <span class="drawer-title">Emergency SD recovery (<code>firmware.brn</code>)</span>
+                <span class="drawer-hint">Only if an interrupted update prevents startup</span>
+              </span>
+              <span class="drawer-icon" aria-hidden="true"></span>
+            </summary>
+            <div class="drawer-body">
+              <p class="section-copy">
+                The camera's untouched bootloader is never modified by x.5. If power was lost
+                mid-update, place the verified recovery <code>firmware.brn</code> (also included in
+                your Step 2 backup <code>.zip</code>) at the root of a
+                <strong>FAT32 SD card (32 GB or smaller)</strong>, insert a full battery, turn the
+                camera on, wait 3–5 minutes untouched, then delete <code>firmware.brn</code>.
+              </p>
+              <div class="btn-row">
+                <button
+                  id="btn-stage-emergency"
+                  class="btn btn-primary btn-sm"
+                  type="button"
+                  disabled
+                >
+                  Prepare recovery SD card…
+                </button>
+                <button id="btn-verify-emergency-file" class="btn btn-sm" type="button" hidden>
+                  Verify firmware.brn on SD…
+                </button>
+                <button id="btn-restore-calibration" class="link-btn" type="button" disabled>
+                  Restore calibration from backup
+                </button>
+                <input
+                  id="input-emergency-readback"
+                  class="sr-only"
+                  type="file"
+                  accept=".brn,.BRN,application/octet-stream"
+                />
+              </div>
+
+              <div id="recovery-progress" class="progress-block" hidden>
+                <div class="progress-meta">
+                  <span id="recovery-progress-label">Writing recovery card…</span>
+                  <span id="recovery-progress-pct">0%</span>
+                </div>
+                <progress id="recovery-progress-bar" class="meter" value="0" max="1000"></progress>
+              </div>
+
+              <div id="recovery-status" class="callout" role="status" hidden>
+                <p class="callout-title" id="recovery-status-title"></p>
+                <p id="recovery-status-body"></p>
+                <div id="recovery-status-actions" class="callout-actions" hidden>
+                  <button id="btn-recovery-help" class="btn btn-sm" type="button">
+                    Report issue
+                  </button>
+                </div>
+              </div>
+            </div>
+          </details>
         </div>
+      </section>
+
+      <!-- ====================================================================== -->
+      <!-- FUTURE DIRECTIONS (BRIEF 1-LINE LIST)                                  -->
+      <!-- ====================================================================== -->
+      <section id="future-directions" class="future-section" aria-labelledby="heading-future">
+        <div class="quiet-header">
+          <h2 id="heading-future" class="eyebrow">Future directions</h2>
+          <button id="btn-future-suggest" class="link-btn link-arrow" type="button">
+            Suggest or vote →
+          </button>
+        </div>
+        <ul class="future-list">
+          <li><span>Custom Film Simulations &amp; <code>.CUBE</code> 3D LUTs</span></li>
+          <li>
+            <span>Full 20 MP <code>5472×3648</code> sensor readout <em>(experimental)</em></span>
+          </li>
+          <li><span>DNG-only capture mode</span></li>
+          <li><span>Film Camera Mode RAW negatives</span></li>
+          <li><span>Custom Kelvin WB &amp; live-view HUD overlays</span></li>
+          <li><span>On-camera Wi-Fi <code>.DNG</code> transfer</span></li>
+          <li><span>Windows support</span></li>
+        </ul>
       </section>
     </main>
 
-    <!-- Persistent legal disclaimer, privacy promise & support links -->
+    <!-- Understated, complete legal, warranty & local-privacy disclaimers -->
     <footer class="site-footer">
       <div class="footer-inner">
-        <p class="footer-disclaimer">
-          <strong>Independent project &amp; safety notice:</strong> x.5 is an unofficial,
-          independent open-source tool and is not affiliated with, endorsed by, or sponsored by
-          FUJIFILM Corporation. Fujifilm and X half are trademarks of FUJIFILM Corporation.
-          Modifying camera firmware is at your own risk and may void your warranty; always keep a
-          charged battery and save your Step 3 backup before installing. Everything runs 100%
-          locally in your browser — your firmware, camera backup, and photos are never uploaded
-          anywhere, and there is zero analytics or tracking.
-        </p>
+        <div class="footer-disclaimers">
+          <p>
+            <strong>Independent project.</strong> x.5 is an unofficial, independent open-source
+            project and is not affiliated with, endorsed by, or sponsored by FUJIFILM Corporation or
+            Adobe Inc. FUJIFILM and X half are trademarks of FUJIFILM Corporation. Adobe, DNG,
+            Lightroom, and Camera Raw are registered trademarks or trademarks of Adobe Inc. All
+            other trademarks are the property of their respective owners.
+          </p>
+          <p>
+            <strong>No proprietary firmware.</strong> No Fujifilm firmware, calibration data, or
+            copyrighted assets are hosted or distributed here. You supply your own official
+            <code>FPUPDATE.DAT</code> obtained from Fujifilm, verified and patched 100% locally on
+            your device.
+          </p>
+          <p>
+            <strong>No warranty — use at your own risk.</strong> This software is provided "as is"
+            under the MIT License, without warranty of any kind. Modifying camera firmware may void
+            your manufacturer warranty and carries risk of malfunction, damage, or data loss. The
+            authors and copyright holders accept no liability for any claim, damages, or loss.
+          </p>
+          <p>
+            <strong>Local-only privacy.</strong> All processing runs locally in your browser with
+            zero uploads, cookies, analytics, or telemetry. Optional support links open only when
+            you click them, with personal details, file paths, and serial numbers stripped.
+          </p>
+        </div>
         <div class="footer-links">
-          <button id="btn-footer-help" class="link-btn" type="button">
-            Feedback &amp; diagnostics
-          </button>
+          <button id="btn-footer-help" class="link-btn" type="button">Feedback</button>
           <a
             id="link-footer-repo"
             href="https://github.com/danielsuo/x.5"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Source code &amp; command-line tool
+            Source &amp; CLI
           </a>
           <a
+            id="link-footer-license"
+            href="https://github.com/danielsuo/x.5/blob/main/LICENSE"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            MIT License
+          </a>
+          <a
+            id="link-footer-fuji"
             href="https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Official Fujifilm X half firmware
+            Official Fujifilm firmware
           </a>
-          <span id="footer-version">x.5 · MIT License</span>
+          <span id="footer-version" class="footer-version">x.5 · MIT</span>
         </div>
       </div>
     </footer>
 
-    <!-- Privacy-first Help & Diagnostics modal (SPEC.md §8.6) -->
+    <!-- Privacy-first Feedback & Diagnostics modal (SPEC.md §8.6) -->
     <dialog id="help-dialog" class="modal" aria-labelledby="help-dialog-title">
       <div class="modal-inner">
         <div class="modal-header">
           <div>
-            <p class="card-eyebrow">Feedback &amp; support · Zero automatic reporting</p>
+            <p class="eyebrow">Feedback · nothing sent automatically</p>
             <h2 id="help-dialog-title">Send feedback or report an issue</h2>
           </div>
-          <button id="btn-close-help" class="btn btn-quiet" type="button" aria-label="Close">
+          <button id="btn-close-help" class="nav-action" type="button" aria-label="Close">
             Close
           </button>
         </div>
         <p class="modal-body-text">
-          Choose a topic below. Nothing is ever sent automatically — inspect the exact non-personal
-          setup diagnostics below (never your photos, firmware, backup files, camera serial number,
-          or file paths), uncheck them anytime, or copy them without any account.
+          Choose a topic below. Optional diagnostics include only browser, step, and status codes —
+          never your firmware, backup, photos, file paths, or camera serial number.
         </p>
 
         <div>
           <label class="field-label" for="help-category-select">Topic</label>
           <select id="help-category-select" class="select-input">
-            <option value="bug-report">Report a bug or setup problem</option>
+            <option value="bug-report">Report a bug or setup issue</option>
+            <option value="general-feedback">Feedback, idea, or feature vote</option>
+            <option value="firmware-support">Request support for a firmware version</option>
             <option value="windows-support">Request Windows support</option>
-            <option value="firmware-support">Request support for a new firmware version</option>
-            <option value="general-feedback">General feedback or idea</option>
           </select>
         </div>
 
         <label class="check-row">
           <input id="chk-include-diag" type="checkbox" checked />
-          <span>Include non-personal setup diagnostics (browser, step, and status code only)</span>
+          <span>Include non-personal setup diagnostics (browser, step, and status code)</span>
         </label>
 
         <div id="help-preview-wrap">
-          <span class="field-label">Exact summary that will be shared</span>
+          <span class="field-label">Exact text attached</span>
           <pre id="help-preview" class="code-preview" aria-live="polite"></pre>
         </div>
 
         <div class="btn-row">
           <a
             id="btn-github-diag"
-            class="btn btn-primary"
+            class="btn btn-primary btn-sm"
             href="https://github.com/danielsuo/x.5/issues/new"
             target="_blank"
             rel="noopener noreferrer"
           >
-            Open pre-filled GitHub issue
+            Open GitHub issue
           </a>
-          <button id="btn-copy-diag" class="btn" type="button">
-            Copy diagnostics (no account)
-          </button>
+          <button id="btn-copy-diag" class="btn btn-sm" type="button">Copy diagnostics</button>
           <a
             id="btn-fallback-diag"
-            class="btn"
+            class="link-btn"
             href="#"
             target="_blank"
             rel="noopener noreferrer"
             hidden
-            >Send without GitHub</a
           >
+            Send without GitHub
+          </a>
         </div>
         <p id="help-account-note" class="field-hint">
-          Opens a pre-filled issue on GitHub — free GitHub account required; nothing is submitted
-          until you click Create. No GitHub account? Use <strong>Copy diagnostics</strong> above.
+          GitHub issues require a free account and are only sent when you click Create. No account?
+          Use <strong>Copy diagnostics</strong>.
         </p>
         <p id="help-offline-note" class="field-hint" hidden>
-          You're currently offline — <strong>Copy diagnostics</strong> works now, and opening
-          GitHub or email will work once you reconnect to the internet.
+          You are offline — <strong>Copy diagnostics</strong> works now; GitHub opens once you
+          reconnect.
         </p>
         <p id="help-copy-feedback" class="field-hint" role="status" aria-live="polite"></p>
       </div>

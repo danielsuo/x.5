@@ -1,8 +1,8 @@
-// x.5 — Photographer-first 5-step WebUSB + WebAssembly PWA controller (SPEC.md §8).
+// x.5 — Minimalist 3-step WebUSB + WebAssembly PWA controller (SPEC.md §8).
 //
-// All safety gates, firmware identification/patching, USB packet framing, `g_dbg` polling state,
-// backup manifest sealing, ZIP structure, FIF1 calibration decoding, DNG 1.4 encoding, and
-// diagnostic bundle formatting execute inside `worker.js` via `crates/x5-wasm` (`x5-core`).
+// Zero safety-gate, firmware-verification, binary-patching, USB-framing, `g_dbg` polling,
+// backup-manifest, ZIP, FIF1 calibration, DNG 1.4, or diagnostic-URL logic lives in JavaScript:
+// every operation executes inside `worker.js` via `crates/x5-wasm` (`x5-core`).
 
 import { SITE_CONFIG } from "./config.js";
 import {
@@ -14,6 +14,7 @@ import {
 import {
   collectSdBackupFiles,
   fileExistsInDirectory,
+  getOptionalFileAtRelPath,
   getOrCreateFileAtRelPath,
   listRootEntryNames,
   pickSdDirectory,
@@ -31,7 +32,8 @@ import {
 } from "./sd.js";
 import { CameraUsbController } from "./usb.js";
 
-const STEPS = ["prepare", "trial", "backup", "install", "convert"];
+const STEPS = ["prepare", "install", "ready"];
+const DRAWERS = ["trial", "convert", "restore", "recovery"];
 
 const $ = (id) => document.getElementById(id);
 
@@ -48,9 +50,7 @@ class WasmWorkerClient {
       const slot = this.#pending.get(msg.id);
       if (!slot) return;
       if (msg.type === "progress") {
-        if (slot.onProgress) {
-          slot.onProgress(msg.fraction, msg.label);
-        }
+        if (slot.onProgress) slot.onProgress(msg.fraction, msg.label);
         return;
       }
       if (msg.type === "result") {
@@ -84,8 +84,8 @@ class WasmWorkerClient {
   }
 }
 
-// Application state — strictly in-memory for firmware & backup secrets; only per-camera calibration
-// bytes are persisted in origin-scoped IndexedDB (`idb.js`).
+// Application state — firmware and backup archives remain strictly in-memory; only verified
+// per-camera calibration (`LSCIQ.BIN` / `LENIQ.BIN`) is cached in origin-scoped IndexedDB.
 const state = {
   worker: null,
   usb: null,
@@ -104,7 +104,7 @@ const state = {
   fsAccessAvailable: false,
 
   currentStep: "prepare",
-  installMode: "install", // "install" | "restore"
+  activeDrawer: null,
   selectedMode: "none",
   lastGate: null,
   lastGateOutcome: null,
@@ -112,37 +112,33 @@ const state = {
   criticalOpActive: false,
   waitingSw: null,
 
-  // Step 1
+  // Step 1 — Firmware (G1) & SD preparation + patched FPUPDATE.DAT (G5, G6)
   fwFile: null,
   fwWitness: null,
   fwReport: null,
   fwEntry: null,
-  fwStatus: "not_loaded", // FirmwareDiagStatus key
+  fwStatus: "not_loaded",
   unsupportedReport: null,
-  unsupportedIssueTitle: null,
   unsupportedDiag: null,
   sdPrepared: false,
   pendingDirtySdHandle: null,
-
-  // Step 2
-  trialCompleted: false,
-  tier0Receipt: null,
-
-  // Step 3
-  backupSummary: null,
-  backupZipName: null,
-  backupAcked: false,
-  recoveryCardVerified: false,
-
-  // Step 4
+  pendingDirtyTrialSdHandle: null,
   stagedInstallBuild: null,
   stagedInstallReadback: null,
-  pendingEmergencyBuild: null,
+
+  // Step 2 — Backup (G2, G4), sensor check (G3), and Path 2B unlock (G7, G8)
+  trialCompleted: false,
+  tier0Receipt: null,
+  backupDumpCompleted: false,
+  backupSummary: null,
+  backupZipName: null,
   installCompleted: false,
 
-  // Step 5
-  calibration: null, // { cameraFingerprint, hasCalibratedLsc, lsciqBytes, leniqBytes, ... }
-  dngQueue: [], // Array<{ key, stem, dngName, rawFile, jpgFile, dakFile, status, note, dngBlob }>
+  // Optional drawers — Emergency recovery & offline RAW -> DNG converter
+  pendingEmergencyBuild: null,
+  recoveryCardVerified: false,
+  calibration: null,
+  dngQueue: [],
   dngOutDirHandle: null,
   dngRunning: false,
   dngCancelRequested: false,
@@ -190,186 +186,188 @@ function friendlyMessageForError(err) {
     case "E_FW_NOT_XHALF":
       return {
         code,
-        title: "That file doesn't look like Fujifilm X half firmware",
-        body: "Please choose the official X half (X-HF1) FPUPDATE.DAT file (~166 MB) downloaded directly from Fujifilm's support page — not a .zip wrapper, photo, or firmware for a different Fujifilm model.",
+        title: "Not a Fujifilm X half firmware file",
+        body: "Choose the official X half (X-HF1) FPUPDATE.DAT file (~166 MB) from Fujifilm Support — not a .zip, photo, or firmware for another camera.",
       };
     case "E_FW_SIZE_MISMATCH":
     case "E_FW_HEADER_INVALID":
     case "E_FW_SHA256_MISMATCH":
     case "E_FW_ISP_MODIFIED":
     case "E_FW_PATCH_WORD_MISMATCH":
-    case "E_FW_PATCH_FORBIDDEN":
-    case "E_FW_DIFF_VIOLATION":
-    case "E_FW_CHECKSUM_NONZERO":
       return {
         code,
-        title: "This firmware file looks incomplete or modified",
-        body: "Its contents do not match the official, unmodified Fujifilm X half Ver. 2.00 release. Download a fresh copy of FPUPDATE.DAT from Fujifilm's official support page and drop it here again.",
+        title: "Firmware file did not pass verification",
+        body: "This file looks incomplete or modified. Download a fresh copy of X half Ver. 2.00 FPUPDATE.DAT from Fujifilm Support and try again.",
       };
     case "E_SD_DIRTY_ROOT":
       return {
         code,
-        title: "An old firmware update file is already on this SD card",
-        body: "This SD card still has a firmware.brn or FPUPDATE.DAT file at its top level from an earlier update or recovery. Remove it first so your camera starts up cleanly.",
+        title: "An existing update file is on this SD card",
+        body: "This card already has a firmware.brn or FPUPDATE.DAT at its top level. Replace it cleanly below so no stale update file remains.",
       };
     case "E_SD_READBACK_MISMATCH":
     case "E_SD_LOW_SPACE":
-    case "E_SD_SENTINEL_INVALID":
       return {
         code,
         title: "SD card verification did not pass",
-        body: "The file read back from the SD card did not match what was written, or the card ran out of space. Make sure the SD card is unlocked with at least 2 GB free, or try a different SD card.",
+        body: "The file read back from the SD card did not match. Confirm the card is unlocked, formatted in-camera, and has at least 2 GB of free space, then try again.",
       };
-    case "E_USB_NO_DEVICE":
+    case "E_USB_PERMISSION":
       return {
         code,
-        title: "Camera not connected yet",
-        body: "Insert the prepared SD card from Step 1 into your X half, turn the camera on, connect it with a USB-C data cable (not a charge-only cable), and click Connect Camera.",
+        title: "No camera selected",
+        body: "Boot your X half in Service Mode with the prepared SD card, connect a USB-C data cable, click again, and choose the camera in the browser prompt.",
       };
-    case "E_USB_WRONG_DEVICE":
+    case "E_USB_NOT_FOUND":
+    case "E_USB_UNSUPPORTED":
       return {
         code,
-        title: "Connected device is not in X half service mode",
-        body: "Make sure the SD card prepared in Step 1 is inside your X half before powering it on, and check that the camera's USB setting is not locked to webcam mode.",
+        title: "Direct USB is not available in this browser",
+        body: "Open this page in Google Chrome or Microsoft Edge on macOS, Linux, ChromeOS, or Android (with a USB-C data cable).",
       };
-    case "E_USB_SECURITY_ERROR":
-      if (state.isWindows) {
-        return {
-          code,
-          title: "Windows is not supported yet — request Windows support",
-          body: "Camera setup over USB currently works in Google Chrome or Microsoft Edge on a Mac, Chromebook, Android device, or Linux computer. Click 'Request Windows support' above to let us know you use Windows.",
-        };
-      }
-      if (state.env.os_family === "linux") {
-        return {
-          code,
-          title: "Linux blocked browser access to the USB camera",
-          body: 'Add a one-time udev rule (/etc/udev/rules.d/70-x5-xhalf.rules: SUBSYSTEM=="usb", ATTR{idVendor}=="2aad", ATTR{idProduct}=="6500", MODE="0660", TAG+="uaccess"), run sudo udevadm control --reload-rules && sudo udevadm trigger, then reconnect USB-C.',
-        };
-      }
+    case "E_USB_CLAIM_FAILED":
       return {
         code,
-        title: "Another app is holding the camera's USB connection",
-        body: "Close Photos, Image Capture, Lightroom, or Fujifilm X Acquire, unplug and reconnect the USB-C cable, and try Connect Camera again.",
+        title: "Another app is using the camera",
+        body: "Close Photos, Image Capture, Lightroom, or any Fujifilm utility, unplug and replug the USB-C cable, and try again. (On Linux, confirm your USB device access rule.)",
+      };
+    case "E_USB_DISCONNECTED":
+      return {
+        code,
+        title: "Camera disconnected",
+        body: "No permanent changes were made. Power the camera off and back on, reconnect your USB-C data cable, and try again.",
       };
     case "E_USB_TIMEOUT":
+    case "E_USB_STATUS_FAIL":
+    case "E_USB_PROTOCOL":
+    case "E_CMD_TOO_LONG":
+    case "E_CMD_INVALID":
       return {
         code,
-        title: "The camera took longer than expected to respond",
-        body: "Keep the camera powered on for another 30 seconds if a backup or update was running, then check the cable and reconnect.",
+        title: "Camera did not finish the command",
+        body: "No permanent changes were made. Turn the camera off, confirm the prepared SD card is inserted with 2 GB+ free, boot cleanly, and try again.",
       };
-    case "E_USB_IO":
-      return {
-        code,
-        title: "USB connection was interrupted",
-        body: "Try connecting directly to your computer (without an unpowered hub) using a reliable USB-C data cable, then reconnect your X half.",
-      };
+    case "E_CAMERA_FW_MISMATCH":
     case "E_BACKUP_FW1_MISMATCH":
       return {
         code,
-        title: "Your camera isn't running Fujifilm Ver. 2.00 yet",
-        body: "Update your X half to official Fujifilm Ver. 2.00 using Fujifilm's standard firmware update first, then repeat this safety backup.",
-      };
-    case "E_BACKUP_MISSING_FILE":
-    case "E_BACKUP_EMPTY_FILE":
-      return {
-        code,
-        title: "Some camera backup files are missing from this card",
-        body: "Make sure you selected the top level of the SD card you just used in Step 3, that it has at least 2 GB of free space, and that the camera backup finished before you removed the card.",
-      };
-    case "E_BACKUP_TWO_PASS_MISMATCH":
-    case "E_BACKUP_HASH_MISMATCH":
-      return {
-        code,
-        title: "A backup file failed its verification check",
-        body: "Two copies of a camera file did not match, which usually points to an interrupted copy or a worn SD card. Try running Step 3 again with a fresh SD card.",
-      };
-    case "E_BACKUP_LSCIQ_INVALID":
-    case "E_BACKUP_COLD_INVALID":
-      return {
-        code,
-        title: "That calibration file wasn't recognized",
-        body: "Choose the complete x.5-backup-xhalf .zip from Step 3 (or an unmodified LSCIQ.BIN file from your camera's backup).",
-      };
-    case "E_BACKUP_MTD_MISMATCH":
-      return {
-        code,
-        title: "The camera's internal memory snapshot didn't complete cleanly",
-        body: "Check that your SD card has at least 2 GB of free space, reconnect your camera, and run Step 3 again (or click 'Retry with alternate snapshot route' below).",
-      };
-    case "E_BACKUP_MANIFEST_INVALID":
-      return {
-        code,
-        title: "This archive is not a valid x.5 safety backup",
-        body: "Choose the original, unmodified x.5-backup-xhalf .zip file downloaded at the end of Step 3.",
-      };
-    case "E_BACKUP_RECOVERY_MISSING":
-      return {
-        code,
-        title: "Emergency recovery file missing from backup",
-        body: "Verify your official Fujifilm Ver. 2.00 FPUPDATE.DAT in Step 1 and rebuild your safety backup .zip in Step 3.",
+        title: "Camera firmware does not match official Ver. 2.00",
+        body: "Update your X half to official Fujifilm Ver. 2.00 first (or if x.5 is already installed, no need to install again). No changes were made.",
       };
     case "E_TIER0_NOT_VERIFIED":
       return {
         code,
-        title: "Verify one test RAW photo in Step 2 first",
-        body: "Before making a permanent firmware change, take one temporary RAW test shot in Step 2 and check that DSCFxxxx.RAW file to confirm your camera captures RAW cleanly.",
+        title: "Verify one test .RAW capture first",
+        body: "Select a DSCFxxxx.RAW captured by your camera (or capture one using 'Try RAW in memory first' below) to confirm sensor output before installing.",
+      };
+    case "E_BACKUP_MISSING_FILE":
+    case "E_BACKUP_TWOPASS_MISMATCH":
+    case "E_BACKUP_COLD_INVALID":
+    case "E_BACKUP_LSCIQ_INVALID":
+    case "E_BACKUP_MANIFEST_INVALID":
+    case "E_BACKUP_RECOVERY_MISSING":
+      return {
+        code,
+        title: "Camera backup is incomplete or unverified",
+        body: "Confirm you selected the top level of the SD card containing X5_BACKUP (with at least 2 GB free), or run Step 2 backup again.",
+      };
+    case "E_BACKUP_MTD_MISMATCH":
+      return {
+        code,
+        title: "Flash partition backup did not finish cleanly",
+        body: "Check that the SD card has at least 2 GB free and wait ~30 seconds after backup before turning the camera off, or retry with the alternate method below.",
       };
     case "E_BATTERY_LOW":
       return {
         code,
-        title: "Charge your camera battery to at least 80% first",
-        body: "Please use a freshly charged battery (80% or higher) before installing firmware.",
+        title: "Charge your camera battery to 80% or higher",
+        body: "Always use a battery at 80% or higher before running a firmware update.",
       };
-    case "E_BOOT_NOT_FRESH":
+    case "E_FRESH_BOOT_REQUIRED":
       return {
         code,
-        title: "Turn your camera off and back on before installing",
-        body: "Switch your X half off, turn it back on without taking a photo first, reconnect USB-C, and try again.",
+        title: "Fresh power-on required",
+        body: "Power the camera off and back on normally (without opening the FIRMWARE menu), reconnect USB-C, and try again.",
       };
-    case "E_GATE_BLOCKED":
-      return {
-        code,
-        title: "Safety checklist isn't complete yet",
-        body: "Please finish verifying official Ver. 2.00 firmware (Step 1), saving your verified camera backup (Step 3), and verifying the SD card before installing.",
-      };
-    case "E_RAW_TRAILER_INVALID":
+    case "E_RAW_NOT_ICATCH":
     case "E_RAW_SIZE_MISMATCH":
+    case "E_RAW_GEOMETRY_INVALID":
+    case "E_RAW_CFA_UNSUPPORTED":
+      return {
+        code,
+        title: "Not a valid X half .RAW capture",
+        body: "Choose an unmodified DSCFxxxx.RAW file (~35–42 MB) from your X half's DCIM folder.",
+      };
     case "E_DAK_MISMATCH":
       return {
         code,
-        title: "This file is not a valid X half RAW capture",
-        body: "Choose an unmodified DSCFxxxx.RAW file recorded on your Fujifilm X half (~38 MB).",
+        title: "Paired dark-frame file (.DAK) does not match",
+        body: "Uncheck dark-frame subtraction in the converter to convert this photo without it.",
       };
-    case "E_DNG_SELF_CHECK":
-    case "E_LSC_INVALID":
-    case "E_LENIQ_INVALID":
     case "E_FIF1_INVALID":
-    case "E_EXIF_INVALID":
       return {
         code,
-        title: "Could not verify the converted DNG file",
-        body: "x.5 checked the generated DNG and refused to save an unverified output. Try converting without optional lens distortion or re-adding your camera backup.",
+        title: "Unrecognized calibration file",
+        body: "Choose your saved x.5-backup-xhalf-*.zip archive, or an unmodified LSCIQ.BIN or LENIQ.BIN file from VFS/A/RO_RES/IQ/.",
+      };
+    case "E_DNG_SELFCHECK_FAILED":
+      return {
+        code,
+        title: "Converted DNG did not pass verification",
+        body: "Your original .RAW file is untouched. Try converting it again or report the issue.",
+      };
+    case "E_ZIP_INVALID":
+      return {
+        code,
+        title: "Could not read that backup .zip",
+        body: "Choose an unmodified x.5-backup-xhalf-*.zip created by x.5.",
       };
     default:
       return {
         code,
-        title: "Action could not be completed",
+        title: "Something went wrong",
         body:
-          (err && err.message) ||
-          "Please check your SD card and cable connection and try again.",
+          err?.message && !err.message.includes("/") && !err.message.includes("\\")
+            ? err.message
+            : "Confirm your SD card and cable, then try again.",
       };
   }
-}
-
-function isUserPickerCancel(err) {
-  return Boolean(err && (err.name === "AbortError" || err.name === "NotAllowedError") && !err.code);
 }
 
 function recordError(err) {
   const friendly = friendlyMessageForError(err);
   state.lastErrorCode = friendly.code;
   return friendly;
+}
+
+function isUserPickerCancel(err) {
+  return Boolean(err && (err.name === "AbortError" || err.code === 20));
+}
+
+function wireDropzone(zoneEl, onFiles) {
+  if (!zoneEl) return;
+  const stop = (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+  };
+  for (const evt of ["dragenter", "dragover"]) {
+    zoneEl.addEventListener(evt, (e) => {
+      stop(e);
+      zoneEl.classList.add("is-dragover");
+    });
+  }
+  for (const evt of ["dragleave", "dragend"]) {
+    zoneEl.addEventListener(evt, (e) => {
+      stop(e);
+      zoneEl.classList.remove("is-dragover");
+    });
+  }
+  zoneEl.addEventListener("drop", (e) => {
+    stop(e);
+    zoneEl.classList.remove("is-dragover");
+    const files = e.dataTransfer?.files;
+    if (files && files.length > 0) onFiles(Array.from(files));
+  });
 }
 
 async function withCriticalOp(fn) {
@@ -389,193 +387,261 @@ async function copyTextToClipboard(text) {
   return false;
 }
 
-// Navigation & Safety Gate UI synchronization
-function isInstallPrereqsMet() {
+// Case-insensitive exact filename guard on all manual SD read-backs (`FPUPDATE.DAT` & `firmware.brn`).
+function requireExactSdFilename(file, expectedName) {
+  const actual = typeof file?.name === "string" ? file.name.trim() : "";
+  if (actual.toLowerCase() !== expectedName.toLowerCase()) {
+    const err = new Error(
+      `Selected file is "${actual || "(unknown)"}"; camera requires exact filename "${expectedName}".`,
+    );
+    err.code = "E_SD_READBACK_MISMATCH";
+    err.customFriendly = {
+      code: "E_SD_READBACK_MISMATCH",
+      title: `Rename file to ${expectedName}`,
+      body: `The file selected is not named ${expectedName} (browsers often append "(1)"). Rename it to exactly ${expectedName} at the SD card root, then select it again to verify.`,
+    };
+    throw err;
+  }
+}
+
+// =============================================================================
+// Safety gate state & minimalist 3-step UI synchronization
+// =============================================================================
+function isSdStagedAndVerified() {
+  return Boolean(state.stagedInstallBuild && state.stagedInstallReadback);
+}
+
+function areAllPreUnlockGatesMet() {
   return Boolean(
-    state.fwWitness && state.tier0Receipt && state.backupSummary && state.backupAcked,
+    state.fwWitness &&
+      isSdStagedAndVerified() &&
+      state.backupSummary &&
+      state.tier0Receipt,
   );
 }
 
-function isInstallReadyToCommit() {
+function isUnlockAllowed() {
   return Boolean(
-    isInstallPrereqsMet() &&
-      state.stagedInstallBuild &&
-      state.stagedInstallReadback &&
-      $("chk-battery-ready").checked,
+    !state.isWindows &&
+      areAllPreUnlockGatesMet() &&
+      $("chk-battery-ready").checked &&
+      $("chk-risk-ack").checked,
   );
 }
 
-function updateWizardChrome() {
-  // Step 1 badge
-  const prepDone = Boolean(state.fwWitness);
-  $("tab-prepare").classList.toggle("is-done", prepDone);
-  $("badge-prepare").textContent = prepDone
-    ? state.sdPrepared
-      ? "Ready"
-      : "Verified"
-    : "Start";
+function updateChrome() {
+  const hasFw = Boolean(state.fwWitness);
+  const sdVerified = isSdStagedAndVerified();
+  const hasBackup = Boolean(state.backupSummary);
+  const hasRaw = Boolean(state.tier0Receipt);
+  const step1Done = hasFw && sdVerified;
 
-  // Step 2 badge
-  $("tab-trial").classList.toggle("is-done", Boolean(state.tier0Receipt));
-  $("badge-trial").textContent = state.tier0Receipt
-    ? "Verified"
-    : state.trialCompleted
-      ? "Check .RAW"
-      : "Try first";
+  // 3-step rail ticks
+  $("tab-prepare").classList.toggle("is-done", step1Done);
+  $("num-prepare").textContent = step1Done ? "✓" : "01";
 
-  // Step 3 badge
-  const backupDone = Boolean(state.backupSummary && state.backupAcked);
-  $("tab-backup").classList.toggle("is-done", backupDone);
-  $("badge-backup").textContent = backupDone
-    ? "Saved"
-    : state.backupSummary
-      ? "Confirm"
-      : "Required";
-
-  // Step 4 badge & hard safety checklist
-  const prereqs = isInstallPrereqsMet();
-  const staged = Boolean(state.stagedInstallBuild && state.stagedInstallReadback);
-  $("tab-install").classList.toggle("is-locked", !prereqs && !state.fwWitness);
   $("tab-install").classList.toggle("is-done", state.installCompleted);
-  $("badge-install").textContent = state.installCompleted
-    ? "Installed"
-    : prereqs
-      ? "Unlocked"
-      : state.fwWitness
-        ? "Restore ready"
-        : "Locked";
+  $("num-install").textContent = state.installCompleted ? "✓" : "02";
 
-  const setGate = (id, met, index) => {
-    const el = $(id);
-    el.classList.toggle("is-met", met);
-    el.querySelector(".prereq-mark").textContent = met ? "✓" : String(index);
-  };
-  setGate("gate-fw", Boolean(state.fwWitness), 1);
-  setGate("gate-trial", Boolean(state.tier0Receipt), 2);
-  setGate("gate-backup", backupDone, 3);
-  setGate("gate-sd", staged, 4);
+  $("tab-ready").classList.toggle("is-done", state.installCompleted);
 
-  const sdNote = $("gate-sd-note");
-  if (staged) {
-    sdNote.className = "tag tag-ok";
-    sdNote.textContent = "Verified";
+  // Step 1 section states & buttons
+  const fwState = $("fw-step-state");
+  fwState.textContent = hasFw ? "Verified" : "Ver. 2.00";
+  fwState.classList.toggle("is-ok", hasFw);
+
+  const sdState = $("sd-step-state");
+  if (sdVerified) {
+    sdState.textContent = "Verified";
+    sdState.classList.add("is-ok");
   } else if (state.stagedInstallBuild) {
-    sdNote.className = "tag tag-warn";
-    sdNote.textContent = "Re-read needed";
+    sdState.textContent = "Verify on SD";
+    sdState.classList.remove("is-ok");
   } else {
-    sdNote.className = "tag";
-    sdNote.textContent = "Waiting";
+    sdState.textContent = "2 GB+ free";
+    sdState.classList.remove("is-ok");
   }
 
-  $("btn-stage-install").disabled = !prereqs;
-  $("btn-verify-staged-brn").hidden = !state.stagedInstallBuild || staged;
-  $("install-commit-box").hidden = !(prereqs && staged);
-  $("btn-run-install").disabled = state.isWindows || !isInstallReadyToCommit();
-  if (state.isWindows) {
-    for (const usbBtnId of [
-      "btn-trial-connect",
-      "btn-trial-snap",
-      "btn-trial-enable",
-      "btn-trial-disable",
-      "btn-backup-connect",
-      "btn-backup-run",
-      "btn-install-connect",
-    ]) {
-      const el = $(usbBtnId);
-      if (el) el.disabled = true;
-    }
+  $("btn-prep-sd").disabled = !hasFw;
+  $("btn-download-prep").disabled = !hasFw;
+  $("btn-verify-staged-fw").hidden = !state.stagedInstallBuild || sdVerified;
+
+  // Step 2 backup emphasis & states
+  const backupState = $("backup-step-state");
+  if (hasBackup) {
+    backupState.textContent = "Saved";
+    backupState.classList.add("is-ok");
+  } else if (state.backupDumpCompleted) {
+    backupState.textContent = "Save .zip";
+    backupState.classList.remove("is-ok");
+  } else {
+    backupState.textContent = "Required";
+    backupState.classList.remove("is-ok");
   }
 
-  // Step 5 badge
-  $("tab-convert").classList.toggle("is-done", Boolean(state.calibration?.hasCalibratedLsc));
-  $("badge-convert").textContent = state.calibration?.hasCalibratedLsc ? "Calibrated" : "Anytime";
+  const runBackupBtn = $("btn-backup-run");
+  const saveZipBtn = $("btn-backup-verify-sd");
+  const emphasizeSave = state.backupDumpCompleted && !hasBackup;
+  runBackupBtn.classList.toggle("btn-primary", !emphasizeSave);
+  saveZipBtn.classList.toggle("btn-primary", emphasizeSave);
 
-  // Restore button availability (needs only Step 1 official FPUPDATE.DAT; verify-on-SD always works)
-  $("btn-stage-restore").disabled = !state.fwWitness;
-  $("btn-stage-emergency").disabled = !state.fwWitness;
-  $("btn-restore-calibration").disabled = !state.backupSummary;
+  // Step 2 safety gate strip
+  const setGateChip = (id, met) => {
+    const el = $(id);
+    if (!el) return;
+    el.classList.toggle("is-met", met);
+    const mark = el.querySelector(".gate-mark");
+    if (mark) mark.textContent = met ? "✓" : "·";
+  };
+  setGateChip("gate-fw", hasFw);
+  setGateChip("gate-sd", sdVerified);
+  setGateChip("gate-backup", hasBackup);
+  setGateChip("gate-raw", hasRaw);
 
-  // Windows v1 banner takes priority on Windows; Safari/Firefox banner handles non-Windows browsers without WebUSB.
+  // Surface inline one-click completion buttons only when backup is saved and a specific gate remains
+  const needRestage = hasFw && hasBackup && !sdVerified;
+  const needRaw = hasBackup && !hasRaw;
+  $("btn-restage-sd").hidden = !needRestage;
+  $("btn-verify-gate-raw").hidden = !needRaw;
+  $("btn-open-trial-inline").hidden = !needRaw || state.isWindows;
+  $("missing-gate-actions").hidden = !(needRestage || needRaw);
+
+  const installState = $("install-step-state");
+  if (state.installCompleted) {
+    installState.textContent = "Unlocked";
+    installState.classList.add("is-ok");
+  } else if (areAllPreUnlockGatesMet()) {
+    installState.textContent = "Ready to unlock";
+    installState.classList.add("is-ok");
+  } else if (hasBackup) {
+    installState.textContent = !hasFw
+      ? "Verify firmware in Step 1"
+      : !sdVerified
+        ? "Verify SD card"
+        : "Verify test .RAW";
+    installState.classList.remove("is-ok");
+  } else {
+    installState.textContent = "Awaiting backup";
+    installState.classList.remove("is-ok");
+  }
+
+  $("btn-run-install").disabled = !isUnlockAllowed();
+
+  // Secondary tools enablement
+  $("btn-stage-restore").disabled = !hasFw;
+  $("btn-stage-emergency").disabled = !hasFw;
+  $("btn-restore-calibration").disabled = !hasBackup || state.isWindows;
+
+  // Hard-disable every WebUSB button on Windows (SPEC.md §8.3.2)
+  for (const usbBtnId of [
+    "btn-backup-run",
+    "btn-trial-enable",
+    "btn-trial-snap",
+    "btn-trial-disable",
+  ]) {
+    const el = $(usbBtnId);
+    if (el) el.disabled = state.isWindows;
+  }
+
+  // Platform banners
   $("windows-banner").hidden = !state.isWindows;
   $("browser-banner").hidden =
-    state.isWindows || state.webusbAvailable || state.currentStep === "convert";
-}
-
-function setInstallMode(mode) {
-  state.installMode = mode === "restore" ? "restore" : "install";
-  const isInstall = state.installMode === "install";
-  $("mode-btn-install").setAttribute("aria-selected", String(isInstall));
-  $("mode-btn-restore").setAttribute("aria-selected", String(!isInstall));
-  $("subpanel-install").hidden = !isInstall;
-  $("subpanel-restore").hidden = isInstall;
+    state.isWindows || state.webusbAvailable || state.activeDrawer === "convert";
 }
 
 function selectStep(step, { updateHash = true } = {}) {
-  let target = step;
-  if (step === "restore") {
-    target = "install";
-    setInstallMode("restore");
+  if (DRAWERS.includes(step)) {
+    openDrawer(step, { scroll: true, updateHash });
+    return;
   }
-  if (!STEPS.includes(target)) {
-    target = "prepare";
-  }
+  const alias = step === "backup" ? "install" : step;
+  const target = STEPS.includes(alias) ? alias : "prepare";
   state.currentStep = target;
+
   for (const s of STEPS) {
     const tab = $(`tab-${s}`);
     const panel = $(`panel-${s}`);
-    if (s === target) {
+    const active = s === target;
+    if (active) {
       tab.setAttribute("aria-current", "step");
-      panel.hidden = false;
     } else {
       tab.removeAttribute("aria-current");
-      panel.hidden = true;
     }
+    panel.hidden = !active;
   }
+
   if (updateHash) {
-    const hashValue =
-      target === "install" && state.installMode === "restore" ? "#restore" : `#${target}`;
-    if (window.location.hash !== hashValue) {
-      history.replaceState(null, "", hashValue);
+    const nextHash = target === "prepare" ? "" : `#${target}`;
+    const nextUrl = `${window.location.pathname}${window.location.search}${nextHash}`;
+    if (`${window.location.pathname}${window.location.search}${window.location.hash}` !== nextUrl) {
+      history.replaceState(null, "", nextUrl);
     }
   }
-  updateWizardChrome();
+  updateChrome();
+}
+
+function openDrawer(name, { scroll = true, updateHash = true } = {}) {
+  if (!DRAWERS.includes(name)) return;
+  for (const d of DRAWERS) {
+    const el = $(`drawer-${d}`);
+    if (el) el.open = d === name;
+  }
+  state.activeDrawer = name;
+  if (updateHash && window.location.hash !== `#${name}`) {
+    history.replaceState(null, "", `#${name}`);
+  }
+  updateChrome();
+  if (scroll) {
+    const target = $(`drawer-${name}`);
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+function applyReadyModeConfig() {
+  const native = Boolean(SITE_CONFIG.nativeInCameraDng);
+  $("ready-mode-beta").hidden = native;
+  $("ready-mode-native").hidden = !native;
+
+  const ver = SITE_CONFIG.appVersion || "v2.0.0-x.5.1";
+  $("ready-mode-tag").textContent = native ? `${ver} · Native DNG` : ver;
+
+  if (native) {
+    $("ready-figure-caption").textContent =
+      "Choose IMAGE SIZE → L+RAW (or L / S for JPEG-only). The live-view RAW badge confirms each shot writes a paired .JPG and calibrated Adobe DNG 1.4.";
+    $("ready-spec-optics").textContent =
+      "Factory LENIQ.BIN rectilinear distortion and lateral chromatic aberration embedded non-destructively in DNG OpcodeList3.";
+    $("ready-spec-color").textContent =
+      "Fujifilm dual-illuminant color matrices, exposure EXIF, and active Film Simulation and recipe profile metadata embedded non-destructively.";
+  }
 }
 
 function updateUsbPill(connected, info) {
   const pill = $("usb-pill");
   const text = $("usb-pill-text");
-  if (!state.webusbAvailable) {
-    pill.className = "status-pill";
-    text.textContent = "USB needs Chrome/Edge";
-    return;
-  }
-  if (connected) {
-    pill.className = "status-pill is-ok";
+  if (connected && state.webusbAvailable) {
+    pill.className = "status-indicator is-ok";
     text.textContent = `${info?.productName || "X half"} connected`;
+    pill.hidden = false;
   } else {
-    pill.className = "status-pill";
-    text.textContent = "Camera not connected";
+    pill.hidden = true;
   }
 }
 
-function updateOfflinePill(ready) {
+function updateOfflinePill() {
   const pill = $("offline-pill");
   const text = $("offline-pill-text");
   const offlineNow = typeof navigator !== "undefined" && navigator.onLine === false;
   if (offlineNow) {
-    pill.className = "status-pill is-ok";
-    text.textContent = "Working offline";
-  } else if (ready) {
-    pill.className = "status-pill is-ok";
-    text.textContent = "Offline ready";
+    pill.className = "status-indicator is-ok";
+    text.textContent = "Offline";
+    pill.hidden = false;
   } else {
-    pill.className = "status-pill";
-    text.textContent = "100% local";
+    pill.hidden = true;
   }
 }
 
 // =============================================================================
-// Environment detection (SPEC.md §8.6.2)
+// Environment & non-PII diagnostics (SPEC.md §8.6)
 // =============================================================================
 async function detectEnvironment() {
   let uaChPlatform = null;
@@ -604,26 +670,27 @@ async function detectEnvironment() {
         uaChArch = hi.architecture || null;
         uaChBitness = hi.bitness || null;
       } catch {
-        // High-entropy hints are optional; `x5-core` falls back cleanly.
+        // Optional high-entropy hints; x5-core falls back cleanly.
       }
     }
   }
-  // Optional read-only OS override (`?simulate_os=windows`) for deterministic UI verification;
-  // default production execution uses real `navigator.userAgentData` / `navigator.userAgent`.
+
+  // Read-only OS simulation query (`?simulate_os=windows`) for deterministic UI verification.
   const simOs =
     typeof window !== "undefined"
       ? new URLSearchParams(window.location.search).get("simulate_os")
       : null;
-  if (simOs && simOs.toLowerCase() === "windows") {
+  const simWindows = Boolean(simOs && simOs.toLowerCase() === "windows");
+  if (simWindows) {
     uaChPlatform = "Windows";
     uaChPlatformVersion = "15.0.0";
   }
-  const userAgent =
-    simOs && simOs.toLowerCase() === "windows"
-      ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
-      : typeof navigator !== "undefined"
-        ? navigator.userAgent
-        : "";
+  const userAgent = simWindows
+    ? "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/134.0.0.0 Safari/537.36"
+    : typeof navigator !== "undefined"
+      ? navigator.userAgent
+      : "";
+
   const [env, win] = await Promise.all([
     state.worker.call("detect_environment", {
       uaChPlatform,
@@ -641,55 +708,29 @@ async function detectEnvironment() {
   state.webusbAvailable = CameraUsbController.isSupported() && !state.isWindows;
   state.fsAccessAvailable = supportsDirectoryPicker();
 
-  const usbTile = $("compat-usb");
   if (state.isWindows) {
-    usbTile.textContent = "Not supported on Windows yet";
-    usbTile.className = "compat-value is-warn";
     await configureWindowsBanner();
-  } else if (state.webusbAvailable) {
-    usbTile.textContent = "Ready in this browser";
-    usbTile.className = "compat-value is-ok";
-    $("windows-banner").hidden = true;
   } else {
-    usbTile.textContent = "Open in Chrome or Edge";
-    usbTile.className = "compat-value is-warn";
     $("windows-banner").hidden = true;
   }
 
-  const fsTile = $("compat-fs");
-  if (state.fsAccessAvailable) {
-    fsTile.textContent = "Direct folder writing ready";
-    fsTile.className = "compat-value is-ok";
-  } else {
-    fsTile.textContent = "Manual save & verify mode";
-    fsTile.className = "compat-value";
-  }
-
-  const dngTile = $("compat-dng");
-  dngTile.textContent = "Ready in this browser";
-  dngTile.className = "compat-value is-ok";
-
-  // Show extra folder-output controls in Step 5 when File System Access API exists.
   $("btn-pick-dng-outdir").hidden = !state.fsAccessAvailable;
   $("btn-pick-raw-sd").hidden = !state.fsAccessAvailable;
   updateUsbPill(false, null);
 }
 
-// =============================================================================
-// Step 1: Firmware Verification + Unsupported-Firmware Flow + SD Card Prep
-// =============================================================================
 function currentActiveView() {
+  if (state.activeDrawer === "convert") return "converter";
+  if (state.activeDrawer === "restore") return "restore";
+  if (state.activeDrawer === "recovery") return "recovery";
+  if (state.activeDrawer === "trial") return "wizard_step_2";
   switch (state.currentStep) {
     case "prepare":
       return "wizard_step_1";
-    case "trial":
-      return "wizard_step_2";
-    case "backup":
-      return "wizard_step_3";
     case "install":
-      return state.installMode === "restore" ? "restore" : "wizard_step_4";
-    case "convert":
-      return "converter";
+      return state.backupSummary ? "wizard_step_4" : "wizard_step_3";
+    case "ready":
+      return "wizard_step_5";
     default:
       return "wizard_step_1";
   }
@@ -746,26 +787,29 @@ function buildDiagInput(overrides = {}) {
   };
 }
 
+// =============================================================================
+// Step 1 — Firmware verification (G1) + 1-click SD card preparation (G5, G6)
+// =============================================================================
 async function handleFirmwareFileSelected(file) {
   if (!file) return;
-
-  // Reset any prior firmware witness and dependent staged SD state before checking the new file.
-  state.fwFile = null;
-  state.fwWitness = null;
-  state.fwReport = null;
-  state.fwEntry = null;
-  state.fwStatus = "not_loaded";
-  state.unsupportedReport = null;
-  state.unsupportedIssueTitle = null;
-  state.unsupportedDiag = null;
-  state.stagedInstallBuild = null;
-  state.stagedInstallReadback = null;
-  state.pendingEmergencyBuild = null;
 
   $("fw-result-ok").hidden = true;
   $("fw-result-unsupported").hidden = true;
   $("fw-result-err").hidden = true;
-  updateWizardChrome();
+  $("sd-prep-status").hidden = true;
+  $("sd-tech-wrap").hidden = true;
+
+  state.fwFile = null;
+  state.fwWitness = null;
+  state.fwReport = null;
+  state.fwEntry = null;
+  state.unsupportedReport = null;
+  state.unsupportedDiag = null;
+  state.sdPrepared = false;
+  state.pendingDirtySdHandle = null;
+  state.stagedInstallBuild = null;
+  state.stagedInstallReadback = null;
+  updateChrome();
 
   try {
     const res = await state.worker.call(
@@ -785,45 +829,46 @@ async function handleFirmwareFileSelected(file) {
       state.lastGateOutcome = "pass";
       state.lastErrorCode = "NONE";
 
-      const releaseTag = res.entry.x5_release_tag || SITE_CONFIG.appVersion;
-      $("fw-ok-title").textContent =
-        `Official Fujifilm X half Ver. ${res.entry.fuji_display_version} firmware verified`;
-      $("fw-match-badge").textContent =
-        `Ver. ${res.entry.fuji_display_version} → ${releaseTag}`;
-      $("fw-match-release").textContent = releaseTag;
+      const fujiDisp = res.entry.fuji_display_version || "2.00";
+      const x5Tag = res.entry.x5_release_tag || SITE_CONFIG.appVersion;
+      $("fw-ok-title").textContent = `Official X half Ver. ${fujiDisp} matched`;
+      $("fw-match-badge").textContent = `Ver. ${fujiDisp} → ${x5Tag}`;
+      $("fw-match-release").textContent = x5Tag;
       $("fw-ok-tech").textContent = [
         `Model:            ${state.constants.target_make} ${state.constants.target_model}`,
-        `Release match:    Ver. ${res.entry.fuji_display_version} (internal ${res.entry.fuji_internal_version}) → ${releaseTag}`,
+        `Release match:    Ver. ${fujiDisp} (internal ${res.entry.fuji_internal_version}) → ${x5Tag}`,
         `File size:        ${res.report.fpupdate_size.toLocaleString("en-US")} bytes`,
         `File SHA-256:     ${res.report.fpupdate_sha256}`,
         `Main SHA-256:     ${res.report.dram_code_sha256}`,
       ].join("\n");
       $("fw-result-ok").hidden = false;
-      updateWizardChrome();
+      updateChrome();
       return;
     }
 
+    state.lastGate = "G1";
+    state.lastGateOutcome = "fail";
+
     if (res.outcome === "unsupported_version") {
       state.fwStatus = "unsupported_version";
-      state.lastGate = "G1";
-      state.lastGateOutcome = "fail";
       state.lastErrorCode = "E_FW_UNSUPPORTED_VERSION";
       state.unsupportedReport = res.support_report;
-      state.unsupportedIssueTitle = res.support_issue_title;
 
-      const supportedList = (state.registry || [])
-        .map((r) => `Ver. ${r.fuji_display_version}`)
-        .join(", ") || "Ver. 2.00";
       const verLabel = res.detected_display_version
         ? `Ver. ${res.detected_display_version}`
-        : null;
+        : res.detected_version
+          ? `Ver. ${res.detected_version}`
+          : null;
+      const supportedList = (state.registry || [])
+        .map((r) => `Ver. ${r.fuji_display_version}`)
+        .join(", ");
 
       $("fw-unsupported-title").textContent = verLabel
-        ? `This file is Fujifilm X half firmware ${verLabel}, which x.5 doesn't support yet`
-        : "This Fujifilm X half firmware version isn't supported yet";
+        ? `Fujifilm X half ${verLabel} is not supported yet`
+        : "Firmware version not supported yet";
       $("fw-unsupported-body").textContent = verLabel
-        ? `Currently supported: ${supportedList}. If you still have the official ${supportedList} file (and your camera runs ${supportedList}), drop that file instead.`
-        : `This is a genuine Fujifilm X half firmware package, though its version isn't supported yet. Currently supported: ${supportedList}.`;
+        ? `Detected genuine Fujifilm X half ${verLabel}. This release of x.5 supports ${supportedList || "Ver. 2.00"}.`
+        : `Detected genuine Fujifilm X half firmware outside the supported list (${supportedList || "Ver. 2.00"}).`;
 
       const diag = await state.worker.call(
         "build_diagnostics",
@@ -853,17 +898,16 @@ async function handleFirmwareFileSelected(file) {
       }
       $("fw-unsupported-preview").textContent = diag.preview_text;
       $("fw-result-unsupported").hidden = false;
-      updateWizardChrome();
+      updateChrome();
       return;
     }
 
-    // `not_xhalf` or `corrupt_known`
     state.fwStatus = res.diag_status || "mismatch";
     const friendly = recordError({ code: res.error_code, message: res.reason });
     $("fw-err-title").textContent = friendly.title;
     $("fw-err-body").textContent = friendly.body;
     $("fw-result-err").hidden = false;
-    updateWizardChrome();
+    updateChrome();
   } catch (err) {
     setProgress("fw", false);
     state.fwStatus = "mismatch";
@@ -871,86 +915,118 @@ async function handleFirmwareFileSelected(file) {
     $("fw-err-title").textContent = friendly.title;
     $("fw-err-body").textContent = friendly.body;
     $("fw-result-err").hidden = false;
-    updateWizardChrome();
+    updateChrome();
   }
 }
 
+/**
+ * Shared 1-click SD preparation: asserts clean root (no stale `firmware.brn` or `FPUPDATE.DAT`),
+ * writes + read-back-verifies `EnableTest.txt` and `X5_BACKUP/dump_mtd.sh`, then streams patched
+ * `FPUPDATE.DAT` (never `firmware.brn`) and runs full Gate `G6` byte-for-byte read-back.
+ */
+async function stageHelpersAndPatchedFirmware(dirHandle, progressPrefix, { cleanExisting }) {
+  const stagedFilename = state.constants.fpupdate_filename;
+  return withCriticalOp(async () => {
+    setProgress(progressPrefix, true, 0.01, "Checking SD card…");
+    if (cleanExisting) {
+      await removeRootFilesCaseInsensitive(dirHandle, ["firmware.brn", "FPUPDATE.DAT"]);
+    }
+    const entryNames = await listRootEntryNames(dirHandle);
+    await state.worker.call("check_sd_root_clean", { entryNames });
+    await prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p));
+    const targetFileHandle = await getOrCreateFileAtRelPath(dirHandle, stagedFilename);
+    return state.worker.call(
+      "stage_patched_brn",
+      { file: state.fwFile, targetFileHandle },
+      (fraction, label) =>
+        setProgress(progressPrefix, true, 0.03 + 0.97 * fraction, label),
+    );
+  });
+}
+
 async function handlePrepareSdClick({ cleanExisting = false } = {}) {
+  if (!state.fwFile || !state.fwWitness) return;
   if (!state.fsAccessAvailable) {
     await handleManualDownloadPrep();
     return;
   }
+
+  $("sd-tech-wrap").hidden = true;
+  let dirHandle = null;
   try {
-    const dirHandle =
+    dirHandle =
       cleanExisting && state.pendingDirtySdHandle
         ? state.pendingDirtySdHandle
         : await pickSdDirectory("readwrite");
 
-    await withCriticalOp(async () => {
-      await prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p), {
-        removeStaleUpdateFiles: cleanExisting,
-      });
-    });
+    const res = await stageHelpersAndPatchedFirmware(dirHandle, "sd", { cleanExisting });
+    setProgress("sd", false);
 
+    const stagedFilename = state.constants.fpupdate_filename;
     state.pendingDirtySdHandle = null;
     state.sdPrepared = true;
+    state.stagedInstallBuild = res.build;
+    state.stagedInstallReadback = res.readback;
+    state.selectedMode = "tier2_2b";
+    state.lastGate = "G6";
+    state.lastGateOutcome = "pass";
     state.lastErrorCode = "NONE";
+
     $("btn-prep-sd-clean").hidden = true;
+    $("btn-sd-prep-help").hidden = true;
+    $("sd-tech").textContent = [
+      `Staged files:      ${state.constants.enable_test_filename}, ${state.constants.dump_mtd_rel_path}, ${stagedFilename}`,
+      `Firmware size:     ${res.build.output_size.toLocaleString("en-US")} bytes`,
+      `Read-back SHA-256: ${res.readback.sha256_hex}`,
+      `Modified bytes:    ${res.build.modified_byte_count} bytes vs. stock Ver. 2.00 (checksums verified)`,
+    ].join("\n");
+    $("sd-tech-wrap").hidden = false;
+
     showCallout(
       "sd-prep-status",
       "ok",
-      "SD card prepared and verified",
-      `Both helper files were written and re-read cleanly. ${safeEjectInstruction(state.env.os_family)}`,
+      "SD card prepared and verified byte-for-byte",
+      `${safeEjectInstruction(state.env.os_family)} Continue to Step 2.`,
       { showActions: false },
     );
-    updateWizardChrome();
+    updateChrome();
   } catch (err) {
-    if (isUserPickerCancel(err)) return;
-    const friendly = recordError(err);
-    const isDirty = friendly.code === "E_SD_DIRTY_ROOT";
-    $("btn-prep-sd-clean").hidden = !isDirty;
-    showCallout("sd-prep-status", "err", friendly.title, friendly.body, { showActions: true });
-  }
-}
-
-async function handlePrepareSdWithDirtyCapture() {
-  if (!state.fsAccessAvailable) {
-    await handleManualDownloadPrep();
-    return;
-  }
-  let dirHandle = null;
-  try {
-    dirHandle = await pickSdDirectory("readwrite");
-    await withCriticalOp(async () => {
-      await prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p), {
-        removeStaleUpdateFiles: false,
-      });
-    });
-    state.pendingDirtySdHandle = null;
-    state.sdPrepared = true;
-    state.lastErrorCode = "NONE";
-    $("btn-prep-sd-clean").hidden = true;
-    showCallout(
-      "sd-prep-status",
-      "ok",
-      "SD card prepared and verified",
-      `Both helper files were written and re-read cleanly. ${safeEjectInstruction(state.env.os_family)}`,
-      { showActions: false },
-    );
-    updateWizardChrome();
-  } catch (err) {
+    setProgress("sd", false);
     if (isUserPickerCancel(err)) return;
     const friendly = recordError(err);
     const isDirty = friendly.code === "E_SD_DIRTY_ROOT";
     state.pendingDirtySdHandle = isDirty ? dirHandle : null;
     $("btn-prep-sd-clean").hidden = !isDirty;
+    $("btn-sd-prep-help").hidden = false;
     showCallout("sd-prep-status", "err", friendly.title, friendly.body, { showActions: true });
+    updateChrome();
   }
 }
 
 async function handleManualDownloadPrep() {
+  if (!state.fwFile || !state.fwWitness) return;
+  $("sd-tech-wrap").hidden = true;
+  state.stagedInstallBuild = null;
+  state.stagedInstallReadback = null;
+  updateChrome();
+
+  const stagedFilename = state.constants.fpupdate_filename;
   try {
     const assets = await state.worker.call("get_sd_prep_assets");
+    const res = await withCriticalOp(() =>
+      state.worker.call(
+        "stage_patched_brn",
+        { file: state.fwFile, targetFileHandle: null },
+        (fraction, label) => setProgress("sd", true, fraction, label),
+      ),
+    );
+    setProgress("sd", false);
+
+    state.stagedInstallBuild = res.build;
+    state.stagedInstallReadback = null;
+    state.selectedMode = "tier2_2b";
+    state.lastErrorCode = "NONE";
+
     triggerBlobDownload(
       new Blob([assets.enableTestBytes], { type: "text/plain" }),
       assets.enableTestFilename,
@@ -960,115 +1036,147 @@ async function handleManualDownloadPrep() {
         new Blob([assets.dumpMtdBytes], { type: "text/x-shellscript" }),
         "dump_mtd.sh",
       );
-    }, 250);
+    }, 220);
+    if (res.downloadBlob) {
+      setTimeout(() => {
+        triggerBlobDownload(res.downloadBlob, stagedFilename);
+      }, 480);
+    }
+
+    $("btn-prep-sd-clean").hidden = true;
+    $("btn-sd-prep-help").hidden = true;
     showCallout(
       "sd-prep-status",
       "warn",
-      "Helper files downloaded — copy them onto your SD card",
-      `Place ${assets.enableTestFilename} at the top level of your SD card and dump_mtd.sh inside a folder named X5_BACKUP (so its path is ${assets.dumpMtdRelPath}). Remove any old firmware.brn or FPUPDATE.DAT from the card, then ${safeEjectInstruction(state.env.os_family).toLowerCase()}`,
+      `Copy files to your SD card, then verify ${stagedFilename}`,
+      `Remove any firmware.brn or old ${stagedFilename} from the card. Place ${assets.enableTestFilename} and ${stagedFilename} (named exactly ${stagedFilename}) at the top level and dump_mtd.sh inside X5_BACKUP (${assets.dumpMtdRelPath}), then click 'Verify ${stagedFilename} on SD card…' above.`,
       { showActions: false },
     );
+    updateChrome();
   } catch (err) {
+    setProgress("sd", false);
     const friendly = recordError(err);
     $("btn-prep-sd-clean").hidden = true;
+    $("btn-sd-prep-help").hidden = false;
     showCallout("sd-prep-status", "err", friendly.title, friendly.body, { showActions: true });
+    updateChrome();
+  }
+}
+
+async function handleManualStagedReadback(file, { progressPrefix = "sd", statusId = "sd-prep-status" } = {}) {
+  if (!file || !state.stagedInstallBuild) return;
+  state.stagedInstallReadback = null;
+  const stagedFilename = state.constants.fpupdate_filename;
+  try {
+    requireExactSdFilename(file, stagedFilename);
+    const res = await state.worker.call(
+      "verify_brn_readback",
+      {
+        file,
+        expectedSha256Hex: state.stagedInstallBuild.output_brn_sha256_hex,
+      },
+      (fraction, label) => setProgress(progressPrefix, true, fraction, label),
+    );
+    setProgress(progressPrefix, false);
+    state.sdPrepared = true;
+    state.stagedInstallReadback = res.readback;
+    state.selectedMode = "tier2_2b";
+    state.lastGate = "G6";
+    state.lastGateOutcome = "pass";
+    state.lastErrorCode = "NONE";
+    showCallout(
+      statusId,
+      "ok",
+      `${stagedFilename} verified byte-for-byte on SD card`,
+      `Confirm ${state.constants.enable_test_filename} and ${state.constants.dump_mtd_rel_path} are in place with no firmware.brn on the card. ${safeEjectInstruction(state.env.os_family)}`,
+      { showActions: false },
+    );
+    updateChrome();
+  } catch (err) {
+    setProgress(progressPrefix, false);
+    const friendly = err?.customFriendly
+      ? ((state.lastErrorCode = err.customFriendly.code), err.customFriendly)
+      : recordError(err);
+    if (statusId === "sd-prep-status") {
+      $("btn-prep-sd-clean").hidden = true;
+      $("btn-sd-prep-help").hidden = false;
+    }
+    showCallout(statusId, "err", friendly.title, friendly.body, {
+      showActions: statusId === "sd-prep-status",
+    });
+    updateChrome();
+  }
+}
+
+async function handleRestageSdInStep2() {
+  if (!state.fwFile || !state.fwWitness) return;
+  if (!state.fsAccessAvailable) {
+    if (state.stagedInstallBuild) {
+      $("input-staged-readback").value = "";
+      $("input-staged-readback").click();
+    } else {
+      selectStep("prepare");
+      await handleManualDownloadPrep();
+    }
+    return;
+  }
+  try {
+    const dirHandle = await pickSdDirectory("readwrite");
+    const res = await stageHelpersAndPatchedFirmware(dirHandle, "install", { cleanExisting: true });
+    setProgress("install", false);
+    state.sdPrepared = true;
+    state.stagedInstallBuild = res.build;
+    state.stagedInstallReadback = res.readback;
+    state.selectedMode = "tier2_2b";
+    state.lastGate = "G6";
+    state.lastGateOutcome = "pass";
+    state.lastErrorCode = "NONE";
+    $("install-post-steps").hidden = true;
+    $("btn-cleanup-sd").hidden = true;
+    $("btn-goto-ready").hidden = true;
+    $("btn-install-help").hidden = true;
+    showCallout(
+      "install-final-status",
+      "ok",
+      `Updated ${state.constants.fpupdate_filename} verified on SD card`,
+      `${safeEjectInstruction(state.env.os_family)} Follow the three lines above to power on normally and unlock.`,
+      { showActions: false },
+    );
+    updateChrome();
+  } catch (err) {
+    setProgress("install", false);
+    if (isUserPickerCancel(err)) return;
+    const friendly = recordError(err);
+    $("install-post-steps").hidden = true;
+    $("btn-cleanup-sd").hidden = true;
+    $("btn-goto-ready").hidden = true;
+    $("btn-install-help").hidden = false;
+    showCallout("install-final-status", "err", friendly.title, friendly.body, {
+      showActions: true,
+    });
+    updateChrome();
   }
 }
 
 // =============================================================================
-// Shared USB Connect helper
+// Shared USB connect helper
 // =============================================================================
-async function connectCameraFor(statusBaseId) {
+async function ensureUsbConnected(statusId, onErrorPrepare = null) {
+  if (state.usb.isConnected()) return true;
   try {
-    const info = await state.usb.connect();
+    await state.usb.connect();
     state.lastErrorCode = "NONE";
-    showCallout(
-      statusBaseId,
-      "ok",
-      `${info.productName} connected over USB-C`,
-      "Connection verified and ready for your next click.",
-      { showActions: false },
-    );
     return true;
   } catch (err) {
     const friendly = recordError(err);
-    showCallout(statusBaseId, "err", friendly.title, friendly.body, { showActions: true });
+    if (onErrorPrepare) onErrorPrepare(friendly);
+    showCallout(statusId, "err", friendly.title, friendly.body, { showActions: true });
     return false;
   }
 }
 
 // =============================================================================
-// Step 2: Zero-Install Temporary RAW Trial
-// =============================================================================
-async function runTrial({ enable, triggerCapture }) {
-  try {
-    if (!state.usb.isConnected()) {
-      const ok = await connectCameraFor("trial-status");
-      if (!ok) return;
-    }
-    const plan = await state.worker.call("plan_tier0_usb", { enable, triggerCapture });
-    await withCriticalOp(async () => {
-      await state.usb.executePlan(plan, ({ fraction, stage }) =>
-        setProgress("trial", true, fraction, stage),
-      );
-    });
-    setProgress("trial", false);
-    state.lastErrorCode = "NONE";
-
-    if (enable) {
-      state.trialCompleted = true;
-      showCallout(
-        "trial-status",
-        "ok",
-        triggerCapture
-          ? "Temporary RAW is on and a test photo was triggered"
-          : "Temporary RAW + JPEG is now on for this session",
-        "Press your camera's shutter to capture paired .JPG and .RAW photos (allow ~2–3 seconds per shot). Zero permanent changes were made — turning your camera off returns it completely to normal.",
-        { showActions: false },
-      );
-    } else {
-      showCallout(
-        "trial-status",
-        "ok",
-        "Temporary RAW turned off",
-        "Your X half is back to normal JPEG-only shooting.",
-        { showActions: false },
-      );
-    }
-    updateWizardChrome();
-  } catch (err) {
-    setProgress("trial", false);
-    const friendly = recordError(err);
-    showCallout("trial-status", "err", friendly.title, friendly.body, { showActions: true });
-  }
-}
-
-async function handleVerifyTrialRaw(file) {
-  if (!file) return;
-  try {
-    const res = await state.worker.call("verify_tier0_raw", { file });
-    state.trialCompleted = true;
-    state.tier0Receipt = res;
-    state.selectedMode = "tier0_a";
-    state.lastGate = "G3";
-    state.lastGateOutcome = "pass";
-    state.lastErrorCode = "NONE";
-    showCallout(
-      "trial-raw-result",
-      "ok",
-      "Authentic X half RAW photo confirmed",
-      `Verified ${res.active_w.toLocaleString("en-US")} × ${res.active_h.toLocaleString("en-US")} uncompressed 12-bit sensor capture (${formatMegabytes(res.raw_size)}). Head to Step 5 anytime to convert it to Adobe DNG.`,
-      { showActions: false },
-    );
-    updateWizardChrome();
-  } catch (err) {
-    const friendly = recordError(err);
-    showCallout("trial-raw-result", "err", friendly.title, friendly.body, { showActions: false });
-  }
-}
-
-// =============================================================================
-// Step 3: Mandatory Camera Safety Backup + Emergency Recovery Card Helper
+// Step 2 — Mandatory Camera Backup (G2, G3, G4) & Path 2B Unlock (G1..G8)
 // =============================================================================
 async function persistAndApplyCalibration(calibration) {
   if (!calibration || !calibration.lsciqBytes) return;
@@ -1076,103 +1184,202 @@ async function persistAndApplyCalibration(calibration) {
   try {
     await saveCameraProfile(calibration);
   } catch {
-    // IndexedDB may be disabled in private browsing; keep calibration active for this session.
+    // IndexedDB unavailable (strict private browsing); retain in-memory for this session.
   }
-  renderCalibrationCard();
-  updateWizardChrome();
+  renderCalibrationBar();
+  updateChrome();
 }
 
-function presentVerifiedBackup(summary, zipLabel, savedCopyHint) {
+function presentVerifiedBackup(summary, zipLabel, savedHint) {
   state.backupSummary = summary;
   state.backupZipName = zipLabel;
-  state.backupAcked = false;
-  state.stagedInstallBuild = null;
-  state.stagedInstallReadback = null;
-  state.lastErrorCode = "NONE";
-
-  $("chk-backup-saved").checked = false;
-  $("backup-ack-row").hidden = false;
-  $("btn-backup-retry-alt").hidden = true;
-  $("btn-backup-prepare-recovery").hidden = !state.fwWitness;
-
-  showCallout(
-    "backup-status",
-    "ok",
-    `Complete camera safety backup verified (${zipLabel})`,
-    `${savedCopyHint} Your camera's factory lens calibration is also saved in this browser for automatic DNG conversion. Check the confirmation box below once your .zip is stored safely to unlock Step 4.`,
-    { showActions: Boolean(state.fwWitness) },
-  );
-
   state.selectedMode = "tier1";
   state.lastGate = "G4";
   state.lastGateOutcome = "pass";
+  state.lastErrorCode = "NONE";
+
+  $("btn-backup-retry-alt").hidden = true;
+  $("btn-backup-help").hidden = true;
+
   const mtdAlgo = String(
     summary.manifest.mtd_partitions?.[0]?.device_receipt_algo || "md5",
   ).toUpperCase();
   $("backup-tech").textContent = [
-    `Backup archive:       ${zipLabel}`,
-    `Created (UTC):        ${summary.manifest.created_at_utc}`,
-    `Calibration files:    ${summary.present_hdr3_count} of 21 verified (2-pass matched)`,
-    `Per-camera lens LSC:  ${summary.has_calibrated_lsciq ? "Calibrated tables present" : "Generic table"}`,
-    `Flash partitions:     ${summary.mtd_partition_count} verified (${mtdAlgo} + SHA-256)`,
-    `Firmware snapshot:    Official Ver. 2.00 matched`,
-    `Emergency recovery:   recovery/firmware.brn included & verified`,
-    `Manifest SHA-256:     ${summary.manifest.manifest_sha256}`,
+    `Archive:             ${zipLabel}`,
+    `Created (UTC):       ${summary.manifest.created_at_utc}`,
+    `Calibration files:   ${summary.present_hdr3_count} of 21 verified (2-pass)`,
+    `Lens shading (LSC):  ${summary.has_calibrated_lsciq ? "Per-camera LSCIQ.BIN cached locally" : "Generic table"}`,
+    `Camera firmware:     Ver. 2.00 exact match`,
+    `Flash partitions:    ${summary.mtd_partition_count} verified (${mtdAlgo} + SHA-256)`,
+    `Emergency recovery:  recovery/${state.constants.recovery_brn_filename} included`,
+    `Manifest SHA-256:    ${summary.manifest.manifest_sha256}`,
   ].join("\n");
   $("backup-tech-wrap").hidden = false;
-  updateWizardChrome();
+
+  const nextHint = isSdStagedAndVerified()
+    ? `${safeEjectInstruction(state.env.os_family)} Keep your backup .zip somewhere safe, then complete Unlock & install below.`
+    : "Keep your backup .zip somewhere safe, then complete the remaining check under Unlock & install below.";
+
+  showCallout(
+    "backup-status",
+    "ok",
+    `Backup saved (${zipLabel})`,
+    `${savedHint} Emergency recovery firmware.brn is inside the .zip and your camera's LSCIQ.BIN calibration is cached locally. ${nextHint}`,
+    { showActions: false },
+  );
+  updateChrome();
 }
 
 async function runCameraBackupDump({ useLinux5Fallback = false } = {}) {
+  if (state.isWindows) return;
+  const connected = await ensureUsbConnected("backup-status", () => {
+    $("btn-backup-retry-alt").hidden = true;
+    $("btn-backup-help").hidden = false;
+  });
+  if (!connected) return;
+
+  $("backup-tech-wrap").hidden = true;
   try {
-    if (!state.usb.isConnected()) {
-      const ok = await connectCameraFor("backup-status");
-      if (!ok) return;
+    // Capture one transient self-test `.RAW` frame on ThreadX before the read-only backup dump so
+    // Gate `G3` verifies automatically when the SD card is read in step 2 (zero NAND writes, and
+    // raw mode is returned to 0 immediately). Non-fatal if camera state declines capture.
+    if (!state.tier0Receipt && !useLinux5Fallback) {
+      const resetPlan = await state.worker.call("plan_tier0_usb", {
+        enable: false,
+        triggerCapture: false,
+      });
+      let snapSent = false;
+      try {
+        const snapPlan = await state.worker.call("plan_tier0_usb", {
+          enable: true,
+          triggerCapture: true,
+        });
+        await withCriticalOp(async () => {
+          snapSent = true;
+          await state.usb.executePlan(snapPlan, ({ fraction }) =>
+            setProgress("backup", true, 0.08 * fraction, "Running sensor self-check…"),
+          );
+        });
+        state.trialCompleted = true;
+      } catch {
+        // Proceed with the mandatory read-only backup; G3 can still verify any existing .RAW.
+      } finally {
+        if (snapSent && state.usb.isConnected()) {
+          try {
+            await withCriticalOp(() => state.usb.executePlan(resetPlan, () => {}));
+          } catch {
+            // Transient RAM flag also clears automatically on power-off.
+          }
+        }
+      }
     }
-    $("backup-tech-wrap").hidden = true;
+
     const plan = await state.worker.call("plan_tier1_dump_usb", { useLinux5Fallback });
     await withCriticalOp(async () => {
       await state.usb.executePlan(plan, ({ fraction, stage }) =>
-        setProgress("backup", true, fraction, stage),
+        setProgress("backup", true, 0.08 + 0.92 * fraction, stage),
       );
     });
     setProgress("backup", false);
+    state.backupDumpCompleted = true;
     state.lastErrorCode = "NONE";
     $("btn-backup-retry-alt").hidden = true;
-    $("btn-backup-prepare-recovery").hidden = true;
+    $("btn-backup-help").hidden = true;
     showCallout(
       "backup-status",
       "ok",
-      "Step 1 of 2 finished — backup files written to your camera's SD card",
-      "Wait about 30 seconds so the camera finishes saving all backup files to the card, then turn your X half off, unplug USB-C, move the SD card to your computer, and click '2. Verify SD Card & Save Backup .zip…' to verify and download your complete backup.",
+      "Backup written to SD card — save your .zip next",
+      "Wait about 30 seconds for all files to finish saving (you can also enable Service Mode option 14 USB MODE now), then power off, unplug USB-C, insert the SD card into this computer, and click '2. Save backup .zip from SD…'.",
       { showActions: false },
     );
+    updateChrome();
   } catch (err) {
     setProgress("backup", false);
     const friendly = recordError(err);
     $("btn-backup-retry-alt").hidden = useLinux5Fallback;
-    $("btn-backup-prepare-recovery").hidden = true;
+    $("btn-backup-help").hidden = false;
     showCallout("backup-status", "err", friendly.title, friendly.body, { showActions: true });
+    updateChrome();
+  }
+}
+
+async function autoVerifySdArtifactsDuringBackup(dirHandle) {
+  // 1. Gate G3: verify the newest `.RAW` capture on the SD card (`{iCatCh}` + full DNG round-trip).
+  if (!state.tier0Receipt) {
+    try {
+      const photos = await scanPhotoDirectoryReadOnly(dirHandle);
+      const raws = photos
+        .filter((p) => /\.raw$/i.test(p.name))
+        .sort((a, b) => b.name.localeCompare(a.name, "en", { numeric: true }));
+      for (const candidate of raws.slice(0, 3)) {
+        try {
+          const receipt = await state.worker.call("verify_tier0_raw", { file: candidate.file });
+          state.tier0Receipt = receipt;
+          state.trialCompleted = true;
+          break;
+        } catch {
+          // Skip unrelated/truncated capture and check next candidate.
+        }
+      }
+    } catch {
+      // If no DCIM/.RAW exists yet, the inline G3 check remains visible and required.
+    }
+  }
+
+  // 2. Gate G6 consistency: ensure the SD card actually holds the verified Path 2B `FPUPDATE.DAT`
+  //    and zero stray `firmware.brn`.
+  const strayBrn = await getOptionalFileAtRelPath(
+    dirHandle,
+    state.constants.recovery_brn_filename,
+  );
+  const fpFile = await getOptionalFileAtRelPath(dirHandle, state.constants.fpupdate_filename);
+  if (strayBrn) {
+    state.stagedInstallReadback = null;
+    return;
+  }
+  if (!fpFile || fpFile.size !== state.constants.brn_size) {
+    state.stagedInstallReadback = null;
+    return;
+  }
+  if (state.stagedInstallBuild) {
+    try {
+      const rb = await state.worker.call(
+        "verify_brn_readback",
+        {
+          file: fpFile,
+          expectedSha256Hex: state.stagedInstallBuild.output_brn_sha256_hex,
+        },
+        (fraction, label) => setProgress("backup", true, fraction, label),
+      );
+      state.sdPrepared = true;
+      state.stagedInstallReadback = rb.readback;
+    } catch {
+      state.stagedInstallReadback = null;
+    }
   }
 }
 
 async function handleVerifyAndSaveBackupFromSd() {
   if (!state.fwFile || !state.fwWitness) {
+    $("btn-backup-retry-alt").hidden = true;
+    $("btn-backup-help").hidden = true;
     showCallout(
       "backup-status",
       "warn",
-      "Verify official Fujifilm Ver. 2.00 FPUPDATE.DAT in Step 1 first",
-      "Your safety backup .zip includes a verified emergency recovery file generated from your official Ver. 2.00 FPUPDATE.DAT. Add FPUPDATE.DAT in Step 1, then come right back here.",
+      "Drop official Ver. 2.00 FPUPDATE.DAT in Step 1 first",
+      "Your backup .zip embeds a verified emergency recovery firmware.brn built from official Ver. 2.00 FPUPDATE.DAT.",
       { showActions: false },
     );
     return;
   }
   if (!state.fsAccessAvailable) {
+    $("btn-backup-retry-alt").hidden = true;
+    $("btn-backup-help").hidden = true;
     showCallout(
       "backup-status",
       "warn",
-      "Open in Google Chrome or Microsoft Edge to read the backup folder from your SD card",
-      "Or if you already saved an x.5 backup .zip, load it using 'Verify existing backup .zip…' below.",
+      "Open in Chrome or Edge to read X5_BACKUP from your SD card",
+      "If you already saved an x.5-backup-xhalf-*.zip archive, click 'Load existing .zip' above.",
       { showActions: false },
     );
     return;
@@ -1180,7 +1387,7 @@ async function handleVerifyAndSaveBackupFromSd() {
 
   try {
     const dirHandle = await pickSdDirectory("read");
-    setProgress("backup", true, 0.01, "Scanning backup files on SD card…");
+    setProgress("backup", true, 0.01, "Reading X5_BACKUP from SD card…");
     const sdFiles = await collectSdBackupFiles(dirHandle, state.constants, (a, p) =>
       state.worker.call(a, p),
     );
@@ -1195,6 +1402,7 @@ async function handleVerifyAndSaveBackupFromSd() {
           setProgress("backup", false);
           return;
         }
+        // User activation may expire after slow card scans; fall back to automatic download.
       }
     }
 
@@ -1209,11 +1417,13 @@ async function handleVerifyAndSaveBackupFromSd() {
         (fraction, label) => setProgress("backup", true, fraction, label),
       ),
     );
-    setProgress("backup", false);
 
     if (!packed.savedViaHandle && packed.zipBlob) {
       triggerBlobDownload(packed.zipBlob, packed.zipFilename);
     }
+
+    await autoVerifySdArtifactsDuringBackup(dirHandle);
+    setProgress("backup", false);
 
     await persistAndApplyCalibration(packed.calibration);
     const savedName = zipSaveHandle?.name || packed.zipFilename;
@@ -1221,23 +1431,24 @@ async function handleVerifyAndSaveBackupFromSd() {
       packed.manifestSummary,
       savedName,
       packed.savedViaHandle
-        ? `Saved directly as ${savedName} (${formatMegabytes(packed.zipSize)}).`
-        : `Your browser is downloading ${savedName} (${formatMegabytes(packed.zipSize)}).`,
+        ? `Saved ${savedName} (${formatMegabytes(packed.zipSize)}).`
+        : `Downloading ${savedName} (${formatMegabytes(packed.zipSize)}).`,
     );
   } catch (err) {
     setProgress("backup", false);
     if (isUserPickerCancel(err)) return;
     const friendly = recordError(err);
     $("btn-backup-retry-alt").hidden = friendly.code !== "E_BACKUP_MTD_MISMATCH";
-    $("btn-backup-prepare-recovery").hidden = true;
+    $("btn-backup-help").hidden = false;
     showCallout("backup-status", "err", friendly.title, friendly.body, { showActions: true });
+    updateChrome();
   }
 }
 
 async function handleImportExistingBackupZip(file) {
   if (!file) return;
+  $("backup-tech-wrap").hidden = true;
   try {
-    $("backup-tech-wrap").hidden = true;
     const imported = await state.worker.call(
       "import_backup_zip",
       { file, calibrationOnly: false },
@@ -1247,160 +1458,35 @@ async function handleImportExistingBackupZip(file) {
     await persistAndApplyCalibration(imported.calibration);
     presentVerifiedBackup(
       imported.manifestSummary,
-      "existing safety backup .zip",
-      "Every calibration file, flash partition, firmware snapshot, and emergency recovery file inside your .zip passed full verification.",
+      `x.5-backup-xhalf-${imported.manifestSummary.short_fingerprint}.zip`,
+      "All calibration files, flash partitions, firmware snapshot, and recovery firmware.brn verified.",
     );
   } catch (err) {
     setProgress("backup", false);
     const friendly = recordError(err);
     $("btn-backup-retry-alt").hidden = true;
-    $("btn-backup-prepare-recovery").hidden = true;
+    $("btn-backup-help").hidden = false;
     showCallout("backup-status", "err", friendly.title, friendly.body, { showActions: true });
-  }
-}
-
-// =============================================================================
-// Step 4A: Install RAW + JPEG (Hard-Gated Path 2B + G6 Read-Back)
-// =============================================================================
-function requireExactSdFilename(file, expectedName) {
-  const actual = typeof file?.name === "string" ? file.name.trim() : "";
-  if (actual.toLowerCase() !== expectedName.toLowerCase()) {
-    const err = new Error(
-      `Selected file is named "${actual || "(unknown)"}", but the camera requires it to be named exactly "${expectedName}" at the top level of the SD card.`,
-    );
-    err.code = "E_SD_READBACK_MISMATCH";
-    err.customFriendly = {
-      code: "E_SD_READBACK_MISMATCH",
-      title: `Rename the file on your SD card to ${expectedName}`,
-      body: `The file you picked is not named ${expectedName} (browsers sometimes add "(1)" to repeated downloads). Rename it to exactly ${expectedName} at the top level of your SD card, then re-select it from the card to verify.`,
-    };
-    throw err;
-  }
-}
-
-async function handleStageInstallToSd() {
-  if (!isInstallPrereqsMet() || !state.fwFile) return;
-  state.stagedInstallBuild = null;
-  state.stagedInstallReadback = null;
-  $("install-final-status").hidden = true;
-  $("install-tech-wrap").hidden = true;
-  updateWizardChrome();
-
-  const stagedFilename = state.constants.fpupdate_filename;
-  try {
-    let targetFileHandle = null;
-    if (state.fsAccessAvailable) {
-      const dirHandle = await pickSdDirectory("readwrite");
-      // Remove any old firmware.brn / FPUPDATE.DAT cleanly, assert clean root (zero recovery
-      // `firmware.brn` present), refresh `EnableTest.txt` for `[14] USB MODE` service access, and
-      // stage the Path 2B image as `D:\FPUPDATE.DAT` (consumed by `SET UP -> USER SETTING -> FIRMWARE`).
-      await removeRootFilesCaseInsensitive(dirHandle, ["firmware.brn", "FPUPDATE.DAT"]);
-      const entryNames = await listRootEntryNames(dirHandle);
-      await state.worker.call("check_sd_root_clean", { entryNames });
-      await prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p));
-      targetFileHandle = await getOrCreateFileAtRelPath(dirHandle, stagedFilename);
-    }
-
-    const res = await withCriticalOp(() =>
-      state.worker.call(
-        "stage_patched_brn",
-        { file: state.fwFile, targetFileHandle },
-        (fraction, label) => setProgress("install", true, fraction, label),
-      ),
-    );
-    setProgress("install", false);
-
-    state.stagedInstallBuild = res.build;
-    state.stagedInstallReadback = res.readback;
-    state.lastErrorCode = "NONE";
-
-    if (res.mode === "direct_sd" && res.readback) {
-      state.selectedMode = "tier2_2b";
-      state.lastGate = "G6";
-      state.lastGateOutcome = "pass";
-      $("install-tech").textContent = [
-        `Staged file:        ${stagedFilename} (${res.build.output_size.toLocaleString("en-US")} bytes)`,
-        `Read-back SHA-256:  ${res.readback.sha256_hex}`,
-        `Modified bytes:     ${res.build.modified_byte_count} bytes vs. official Ver. 2.00 (all checksums verified)`,
-      ].join("\n");
-      $("install-tech-wrap").hidden = false;
-      showCallout(
-        "install-stage-status",
-        "ok",
-        "Updated FPUPDATE.DAT written to SD card and verified byte-for-byte",
-        `${safeEjectInstruction(state.env.os_family)} Then follow the checklist below: insert the card (with at least 1 GB free), make sure Service Mode option 14 (USB MODE) is enabled, freshly turn your X half on normally without opening the FIRMWARE menu yet, and connect USB-C.`,
-        { showActions: false },
-      );
-    } else if (res.downloadBlob) {
-      triggerBlobDownload(res.downloadBlob, stagedFilename);
-      showCallout(
-        "install-stage-status",
-        "warn",
-        `Copy ${stagedFilename} to your SD card, then re-read it to verify`,
-        `Place the downloaded ${stagedFilename} at the top level of your prepared SD card (named exactly ${stagedFilename}, with no firmware.brn on the card), then click 'Re-read ${stagedFilename} from SD card…' above so x.5 can verify every byte before unlocking Step 2.`,
-        { showActions: false },
-      );
-    }
-    updateWizardChrome();
-  } catch (err) {
-    setProgress("install", false);
-    if (isUserPickerCancel(err)) return;
-    const friendly = recordError(err);
-    showCallout("install-stage-status", "err", friendly.title, friendly.body, {
-      showActions: false,
-    });
-    updateWizardChrome();
-  }
-}
-
-async function handleManualInstallReadback(file) {
-  if (!file || !state.stagedInstallBuild) return;
-  state.stagedInstallReadback = null;
-  try {
-    requireExactSdFilename(file, state.constants.fpupdate_filename);
-    const res = await state.worker.call(
-      "verify_brn_readback",
-      {
-        file,
-        expectedSha256Hex: state.stagedInstallBuild.output_brn_sha256_hex,
-      },
-      (fraction, label) => setProgress("install", true, fraction, label),
-    );
-    setProgress("install", false);
-    state.stagedInstallReadback = res.readback;
-    state.lastGate = "G6";
-    state.lastGateOutcome = "pass";
-    state.lastErrorCode = "NONE";
-    showCallout(
-      "install-stage-status",
-      "ok",
-      "SD card FPUPDATE.DAT verified byte-for-byte",
-      `${safeEjectInstruction(state.env.os_family)} Confirm no firmware.brn is on the card, then follow the checklist below: insert the card (with at least 1 GB free), ensure Service Mode option 14 (USB MODE) is enabled, freshly turn your X half on normally without opening the FIRMWARE menu yet, and connect USB-C.`,
-      { showActions: false },
-    );
-    updateWizardChrome();
-  } catch (err) {
-    setProgress("install", false);
-    const friendly = err?.customFriendly
-      ? ((state.lastErrorCode = err.customFriendly.code), err.customFriendly)
-      : recordError(err);
-    showCallout("install-stage-status", "err", friendly.title, friendly.body, {
-      showActions: false,
-    });
-    updateWizardChrome();
+    updateChrome();
   }
 }
 
 async function handleCommitInstallOnCamera() {
-  if (!isInstallReadyToCommit()) return;
-  try {
-    if (!state.usb.isConnected()) {
-      const ok = await connectCameraFor("install-final-status");
-      if (!ok) return;
-    }
+  if (!isUnlockAllowed()) return;
 
-    // `x5-core::evaluate_install_gates` re-verifies every safety gate (G1..G7) and the sealed
-    // `manifest_sha256` before emitting the Path 2B USB command sequence.
+  $("install-post-steps").hidden = true;
+  const connected = await ensureUsbConnected("install-final-status", () => {
+    $("btn-cleanup-sd").hidden = true;
+    $("btn-goto-ready").hidden = true;
+    $("btn-install-help").hidden = false;
+  });
+  if (!connected) return;
+
+  try {
+    // `x5-core::evaluate_preflight_gates` enforces all eight gates G1..G8 (including sealed
+    // `manifest_sha256`, G3 `.RAW` DNG round-trip receipt, G5 allowlist & untouched Stage-1 ISP,
+    // G6 read-back SHA-256, G7 >= 80% battery & SD headroom, and G8 fresh boot) before emitting
+    // the 5 volatile Path 2B EP0 commands.
     state.selectedMode = "tier2_2b";
     const decision = await state.worker.call("evaluate_and_plan_path_2b", {
       stock_witness: state.fwWitness,
@@ -1417,44 +1503,47 @@ async function handleCommitInstallOnCamera() {
       state.lastGate = decision.failed_gate || "G6";
       state.lastGateOutcome = "fail";
       const gateErr = new Error(
-        decision.error_message || "Installation was blocked by a safety check.",
+        decision.error_message || "Blocked by a pre-install safety gate.",
       );
       gateErr.code = decision.error_code || "E_SD_READBACK_MISMATCH";
       throw gateErr;
     }
+
     state.lastGate = "G8";
     state.lastGateOutcome = "pass";
-    const plan = {
-      poll_request: decision.poll_request,
-      steps: decision.steps,
-    };
-
     await withCriticalOp(async () => {
-      await state.usb.executePlan(plan, ({ fraction, stage }) =>
-        setProgress("install", true, fraction, stage),
+      await state.usb.executePlan(
+        { poll_request: decision.poll_request, steps: decision.steps },
+        ({ fraction, stage }) => setProgress("install", true, fraction, stage),
       );
     });
     setProgress("install", false);
+
     state.installCompleted = true;
     state.lastErrorCode = "NONE";
+    $("install-post-steps").hidden = false;
     $("btn-cleanup-sd").hidden = !state.fsAccessAvailable;
+    $("btn-goto-ready").hidden = false;
     $("btn-install-help").hidden = true;
     showCallout(
       "install-final-status",
       "ok",
-      "Camera unlocked for this power-on — now run the update in your camera menu",
-      "1) Unplug the USB-C cable while keeping your X half turned ON (do not power off and do not hold PLAY while powering on — turning it off clears this one-time unlock safely without changing anything). 2) On your camera, open MENU → SET UP → USER SETTING → FIRMWARE and confirm the update. 3) Leave the camera completely untouched (~90 seconds to 2 minutes) — do not touch the power switch, battery, or SD card until it finishes. 4) After it finishes, switch Service Mode option 14 (USB MODE) back to its factory default, power the camera off, remove FPUPDATE.DAT, EnableTest.txt, and X5_BACKUP from your SD card using the button below, then turn your X half on normally and take a test photo — every shot now saves your JPEG plus a matching .RAW file ready for Step 5.",
+      "Camera unlocked — finish the update on your camera",
+      "Follow these four steps in order:",
       { showActions: true },
     );
-    updateWizardChrome();
+    updateChrome();
   } catch (err) {
     setProgress("install", false);
     const friendly = recordError(err);
+    $("install-post-steps").hidden = true;
     $("btn-cleanup-sd").hidden = true;
+    $("btn-goto-ready").hidden = true;
     $("btn-install-help").hidden = false;
     showCallout("install-final-status", "err", friendly.title, friendly.body, {
       showActions: true,
     });
+    updateChrome();
   }
 }
 
@@ -1470,12 +1559,16 @@ async function handleCleanupSdAfterInstall() {
       ]);
       await removeBackupStagingFolder(dirHandle);
     });
+    $("install-post-steps").hidden = true;
+    $("btn-cleanup-sd").hidden = true;
+    $("btn-goto-ready").hidden = false;
+    $("btn-install-help").hidden = true;
     showCallout(
       "install-final-status",
       "ok",
-      "SD card cleaned up and ready for everyday shooting",
-      `Temporary setup files were removed (your photos were untouched). ${safeEjectInstruction(state.env.os_family)}`,
-      { showActions: false },
+      "Temporary setup files removed",
+      `Your photos were untouched. ${safeEjectInstruction(state.env.os_family)}`,
+      { showActions: true },
     );
   } catch (err) {
     if (isUserPickerCancel(err)) return;
@@ -1488,15 +1581,168 @@ async function handleCleanupSdAfterInstall() {
 }
 
 // =============================================================================
-// Step 4B: Restore Original Fujifilm Firmware & Emergency Recovery SD Card
+// Optional Tool (a) — Try RAW in memory first (Tier-0 RAM-only trial)
+// =============================================================================
+async function runTrial({ enable, triggerCapture }) {
+  if (state.isWindows) return;
+  $("btn-trial-clean-sd").hidden = true;
+  const connected = await ensureUsbConnected("trial-status", () => {
+    $("btn-trial-help").hidden = false;
+  });
+  if (!connected) return;
+
+  try {
+    const plan = await state.worker.call("plan_tier0_usb", { enable, triggerCapture });
+    await withCriticalOp(async () => {
+      await state.usb.executePlan(plan, ({ fraction, stage }) =>
+        setProgress("trial", true, fraction, stage),
+      );
+    });
+    setProgress("trial", false);
+    state.selectedMode = "tier0_a";
+    state.lastErrorCode = "NONE";
+    $("btn-trial-help").hidden = true;
+
+    if (enable) {
+      state.trialCompleted = true;
+      showCallout(
+        "trial-status",
+        "ok",
+        triggerCapture
+          ? "Temporary RAW enabled and test photo captured"
+          : "Temporary RAW enabled for this session",
+        "Each shutter press saves paired .JPG and .RAW files (~2–3 seconds per shot). Zero flash changes were made — switching the camera off restores stock behavior.",
+        { showActions: false },
+      );
+    } else {
+      showCallout(
+        "trial-status",
+        "ok",
+        "Temporary RAW turned off",
+        "Your camera is back to standard JPEG-only capture.",
+        { showActions: false },
+      );
+    }
+    updateChrome();
+  } catch (err) {
+    setProgress("trial", false);
+    const friendly = recordError(err);
+    $("btn-trial-help").hidden = false;
+    showCallout("trial-status", "err", friendly.title, friendly.body, { showActions: true });
+  }
+}
+
+async function handleTrialOnlySdPrep({ cleanExisting = false } = {}) {
+  if (!state.fsAccessAvailable) {
+    try {
+      const assets = await state.worker.call("get_sd_prep_assets");
+      triggerBlobDownload(
+        new Blob([assets.enableTestBytes], { type: "text/plain" }),
+        assets.enableTestFilename,
+      );
+      $("btn-trial-clean-sd").hidden = true;
+      $("btn-trial-help").hidden = true;
+      showCallout(
+        "trial-status",
+        "warn",
+        `Copy ${assets.enableTestFilename} to the top level of your SD card`,
+        `Remove any old firmware.brn or FPUPDATE.DAT from the card, then ${safeEjectInstruction(state.env.os_family).toLowerCase()}`,
+        { showActions: false },
+      );
+    } catch (err) {
+      const friendly = recordError(err);
+      $("btn-trial-clean-sd").hidden = true;
+      $("btn-trial-help").hidden = false;
+      showCallout("trial-status", "err", friendly.title, friendly.body, { showActions: true });
+    }
+    return;
+  }
+
+  let dirHandle = null;
+  try {
+    dirHandle =
+      cleanExisting && state.pendingDirtyTrialSdHandle
+        ? state.pendingDirtyTrialSdHandle
+        : await pickSdDirectory("readwrite");
+    await withCriticalOp(() =>
+      prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p), {
+        removeStaleUpdateFiles: cleanExisting,
+      }),
+    );
+    state.pendingDirtyTrialSdHandle = null;
+    state.lastErrorCode = "NONE";
+    $("btn-trial-clean-sd").hidden = true;
+    $("btn-trial-help").hidden = true;
+    showCallout(
+      "trial-status",
+      "ok",
+      "Trial helper written to SD card",
+      `${safeEjectInstruction(state.env.os_family)} Boot in Service Mode (see Step 2) and connect USB-C.`,
+      { showActions: false },
+    );
+  } catch (err) {
+    if (isUserPickerCancel(err)) return;
+    const friendly = recordError(err);
+    const isDirty = friendly.code === "E_SD_DIRTY_ROOT";
+    state.pendingDirtyTrialSdHandle = isDirty ? dirHandle : null;
+    $("btn-trial-clean-sd").hidden = !isDirty;
+    $("btn-trial-help").hidden = false;
+    showCallout("trial-status", "err", friendly.title, friendly.body, { showActions: true });
+  }
+}
+
+async function handleVerifyTrialRaw(file, { statusId = "trial-status" } = {}) {
+  if (!file) return;
+  try {
+    const res = await state.worker.call("verify_tier0_raw", { file });
+    state.trialCompleted = true;
+    state.tier0Receipt = res;
+    state.selectedMode = "tier0_a";
+    state.lastGate = "G3";
+    state.lastGateOutcome = "pass";
+    state.lastErrorCode = "NONE";
+    if (statusId === "trial-status") {
+      $("btn-trial-clean-sd").hidden = true;
+      $("btn-trial-help").hidden = true;
+    } else if (statusId === "install-final-status") {
+      $("install-post-steps").hidden = true;
+      $("btn-cleanup-sd").hidden = true;
+      $("btn-goto-ready").hidden = true;
+      $("btn-install-help").hidden = true;
+    }
+    showCallout(
+      statusId,
+      "ok",
+      "X half .RAW capture verified",
+      `Confirmed ${res.active_w.toLocaleString("en-US")} × ${res.active_h.toLocaleString("en-US")} uncompressed 12-bit Bayer capture (${formatMegabytes(res.raw_size)}).`,
+      { showActions: false },
+    );
+    updateChrome();
+  } catch (err) {
+    const friendly = recordError(err);
+    if (statusId === "trial-status") {
+      $("btn-trial-clean-sd").hidden = true;
+      $("btn-trial-help").hidden = false;
+    } else if (statusId === "install-final-status") {
+      $("install-post-steps").hidden = true;
+      $("btn-cleanup-sd").hidden = true;
+      $("btn-goto-ready").hidden = true;
+      $("btn-install-help").hidden = false;
+    }
+    showCallout(statusId, "err", friendly.title, friendly.body, { showActions: true });
+  }
+}
+
+// =============================================================================
+// Optional Tool (c) — Restore factory Fujifilm Ver. 2.00 firmware
 // =============================================================================
 async function handleStageFactoryRestore() {
   if (!state.fwFile || !state.fwWitness) {
     showCallout(
       "restore-status",
       "warn",
-      "Add official Fujifilm Ver. 2.00 FPUPDATE.DAT in Step 1 first",
-      "Drop your official FPUPDATE.DAT in Step 1 so x.5 can verify it is authentic before placing it on your SD card.",
+      "Verify official Ver. 2.00 FPUPDATE.DAT in Step 1 first",
+      "Drop your unmodified FPUPDATE.DAT in Step 1, then click again.",
       { showActions: false },
     );
     return;
@@ -1505,14 +1751,15 @@ async function handleStageFactoryRestore() {
     showCallout(
       "restore-status",
       "warn",
-      "Copy your verified FPUPDATE.DAT to the top level of your SD card",
-      "Remove any firmware.brn or EnableTest.txt from the card, copy your official FPUPDATE.DAT onto it, and click 'Verify FPUPDATE.DAT already on SD card…' to confirm every byte before running Fujifilm's PLAY update.",
+      "Copy your official FPUPDATE.DAT to the SD card root",
+      "Remove any firmware.brn or EnableTest.txt, place official FPUPDATE.DAT at the top level of your SD card, and click 'Verify FPUPDATE.DAT on SD…' to confirm every byte.",
       { showActions: false },
     );
     return;
   }
 
   try {
+    state.selectedMode = "factory_restore";
     const dirHandle = await pickSdDirectory("readwrite");
     await withCriticalOp(async () => {
       await removeRootFilesCaseInsensitive(dirHandle, [
@@ -1533,12 +1780,14 @@ async function handleStageFactoryRestore() {
       );
     });
     setProgress("restore", false);
+    state.lastGate = "G6";
+    state.lastGateOutcome = "pass";
     state.lastErrorCode = "NONE";
     showCallout(
       "restore-status",
       "ok",
       "Original Fujifilm Ver. 2.00 FPUPDATE.DAT verified on SD card",
-      `${safeEjectInstruction(state.env.os_family)} Then hold PLAY while turning your X half on and select BODY → OK to return completely to original Fujifilm firmware.`,
+      `${safeEjectInstruction(state.env.os_family)} Hold PLAY (with STILL and FLASH OFF) while turning the camera on to restore factory firmware.`,
       { showActions: false },
     );
   } catch (err) {
@@ -1552,6 +1801,7 @@ async function handleStageFactoryRestore() {
 async function handleVerifyRestoreFileOnSd(file) {
   if (!file) return;
   try {
+    state.selectedMode = "factory_restore";
     requireExactSdFilename(file, state.constants.fpupdate_filename);
     await state.worker.call(
       "verify_exact_readback",
@@ -1563,12 +1813,14 @@ async function handleVerifyRestoreFileOnSd(file) {
       (fraction, label) => setProgress("restore", true, fraction, label),
     );
     setProgress("restore", false);
+    state.lastGate = "G6";
+    state.lastGateOutcome = "pass";
     state.lastErrorCode = "NONE";
     showCallout(
       "restore-status",
       "ok",
-      "Original Fujifilm Ver. 2.00 FPUPDATE.DAT verified on SD card",
-      `Every single byte matches Fujifilm's official Ver. 2.00 release. Make sure no firmware.brn or EnableTest.txt is on the card, ${safeEjectInstruction(state.env.os_family).toLowerCase()} Then hold PLAY while powering on.`,
+      "Original Fujifilm Ver. 2.00 FPUPDATE.DAT verified",
+      `Ensure no firmware.brn or EnableTest.txt is on the card. ${safeEjectInstruction(state.env.os_family)} Then hold PLAY while powering on.`,
       { showActions: false },
     );
   } catch (err) {
@@ -1580,19 +1832,23 @@ async function handleVerifyRestoreFileOnSd(file) {
   }
 }
 
-async function handleStageEmergencyRecovery(progressPrefix, statusBaseId) {
+// =============================================================================
+// Optional Tool (d) — Emergency SD recovery (`firmware.brn`)
+// =============================================================================
+async function handleStageEmergencyRecovery() {
   if (!state.fwFile || !state.fwWitness) {
     showCallout(
-      statusBaseId,
+      "recovery-status",
       "warn",
-      "Add official Fujifilm Ver. 2.00 FPUPDATE.DAT in Step 1 first",
-      "x.5 builds the emergency recovery file locally from your verified official Ver. 2.00 FPUPDATE.DAT.",
+      "Verify official Ver. 2.00 FPUPDATE.DAT in Step 1 first",
+      "x.5 builds recovery firmware.brn locally from your verified official Ver. 2.00 FPUPDATE.DAT.",
       { showActions: false },
     );
     return;
   }
 
   try {
+    state.selectedMode = "isp_recovery";
     let targetFileHandle = null;
     if (state.fsAccessAvailable) {
       const dirHandle = await pickSdDirectory("readwrite");
@@ -1613,20 +1869,22 @@ async function handleStageEmergencyRecovery(progressPrefix, statusBaseId) {
       state.worker.call(
         "stage_recovery_brn",
         { file: state.fwFile, targetFileHandle },
-        (fraction, label) => setProgress(progressPrefix, true, fraction, label),
+        (fraction, label) => setProgress("recovery", true, fraction, label),
       ),
     );
-    setProgress(progressPrefix, false);
+    setProgress("recovery", false);
     state.lastErrorCode = "NONE";
 
     if (res.mode === "direct_sd" && res.readback) {
       state.recoveryCardVerified = true;
+      state.lastGate = "G6";
+      state.lastGateOutcome = "pass";
       $("btn-verify-emergency-file").hidden = true;
       showCallout(
-        statusBaseId,
+        "recovery-status",
         "ok",
-        "Emergency recovery SD card written and verified byte-for-byte",
-        `Confirm this card is formatted as FAT32 (32 GB or smaller SDHC — not exFAT). ${safeEjectInstruction(state.env.os_family)} Store it separately from your everyday shooting card, and delete firmware.brn immediately after any recovery run.`,
+        "Recovery firmware.brn written and verified byte-for-byte",
+        `Confirm this SD card is FAT32 (32 GB or smaller, not exFAT). ${safeEjectInstruction(state.env.os_family)} Delete firmware.brn immediately after recovery.`,
         { showActions: false },
       );
     } else if (res.downloadBlob) {
@@ -1634,25 +1892,26 @@ async function handleStageEmergencyRecovery(progressPrefix, statusBaseId) {
       $("btn-verify-emergency-file").hidden = false;
       triggerBlobDownload(res.downloadBlob, state.constants.recovery_brn_filename);
       showCallout(
-        statusBaseId,
+        "recovery-status",
         "warn",
-        "Copy firmware.brn to a clean FAT32 SD card, then re-read to verify",
-        "Place firmware.brn at the top level of a FAT32 SD card (32 GB or smaller), then click 'Re-read recovery firmware.brn from SD card…' to confirm every byte.",
+        "Copy firmware.brn to a FAT32 SD card (≤ 32 GB), then verify",
+        "Place firmware.brn at the top level of the card (named exactly firmware.brn), then click 'Verify firmware.brn on SD…' above.",
         { showActions: false },
       );
     }
-    updateWizardChrome();
+    updateChrome();
   } catch (err) {
-    setProgress(progressPrefix, false);
+    setProgress("recovery", false);
     if (isUserPickerCancel(err)) return;
     const friendly = recordError(err);
-    showCallout(statusBaseId, "err", friendly.title, friendly.body, { showActions: true });
+    showCallout("recovery-status", "err", friendly.title, friendly.body, { showActions: true });
   }
 }
 
 async function handleVerifyEmergencyFile(file) {
   if (!file || !state.pendingEmergencyBuild) return;
   try {
+    state.selectedMode = "isp_recovery";
     requireExactSdFilename(file, state.constants.recovery_brn_filename);
     await state.worker.call(
       "verify_brn_readback",
@@ -1660,107 +1919,103 @@ async function handleVerifyEmergencyFile(file) {
         file,
         expectedSha256Hex: state.pendingEmergencyBuild.output_brn_sha256_hex,
       },
-      (fraction, label) => setProgress("restore", true, fraction, label),
+      (fraction, label) => setProgress("recovery", true, fraction, label),
     );
-    setProgress("restore", false);
+    setProgress("recovery", false);
     state.recoveryCardVerified = true;
     state.pendingEmergencyBuild = null;
-    $("btn-verify-emergency-file").hidden = true;
+    state.lastGate = "G6";
+    state.lastGateOutcome = "pass";
     state.lastErrorCode = "NONE";
+    $("btn-verify-emergency-file").hidden = true;
     showCallout(
-      "restore-status",
+      "recovery-status",
       "ok",
-      "Emergency recovery SD card verified byte-for-byte",
-      `${safeEjectInstruction(state.env.os_family)} Insert into the camera with a fresh battery and turn it on; leave it untouched for 3–5 minutes, then remove firmware.brn from the card afterwards.`,
+      "Recovery firmware.brn verified byte-for-byte",
+      `${safeEjectInstruction(state.env.os_family)} Insert with a charged battery, turn on, leave untouched for 3–5 minutes, then delete firmware.brn.`,
       { showActions: false },
     );
-    updateWizardChrome();
+    updateChrome();
   } catch (err) {
-    setProgress("restore", false);
+    setProgress("recovery", false);
     const friendly = err?.customFriendly
       ? ((state.lastErrorCode = err.customFriendly.code), err.customFriendly)
       : recordError(err);
-    showCallout("restore-status", "err", friendly.title, friendly.body, { showActions: true });
+    showCallout("recovery-status", "err", friendly.title, friendly.body, { showActions: true });
   }
 }
 
 async function handleRestoreCalibration() {
+  if (state.isWindows) return;
   if (!state.backupSummary?.manifest_json) {
     showCallout(
-      "restore-status",
+      "recovery-status",
       "warn",
-      "Load your saved Step 3 safety backup .zip first",
-      "Open Step 3 and choose 'Verify existing backup .zip…', then return here.",
+      "Load your Step 2 backup .zip first",
+      "Use 'Load existing .zip' in Step 2, then return here.",
       { showActions: false },
     );
     return;
   }
+  const connected = await ensureUsbConnected("recovery-status");
+  if (!connected) return;
+
   try {
-    if (!state.usb.isConnected()) {
-      const ok = await connectCameraFor("restore-status");
-      if (!ok) return;
-    }
+    state.selectedMode = "isp_recovery";
     const plan = await state.worker.call("plan_hdr3_restore_usb", {
       manifestJson: state.backupSummary.manifest_json,
     });
     await withCriticalOp(async () => {
       await state.usb.executePlan(plan, ({ fraction, stage }) =>
-        setProgress("restore", true, fraction, stage),
+        setProgress("recovery", true, fraction, stage),
       );
     });
-    setProgress("restore", false);
+    setProgress("recovery", false);
     state.lastErrorCode = "NONE";
     showCallout(
-      "restore-status",
+      "recovery-status",
       "ok",
-      "Camera factory calibration files restored",
-      "Turn your camera off and back on, then take a test photo to confirm everything looks normal.",
+      "Factory calibration files restored",
+      "Power the camera off and back on, then take a test photo.",
       { showActions: false },
     );
   } catch (err) {
-    setProgress("restore", false);
+    setProgress("recovery", false);
     const friendly = recordError(err);
-    showCallout("restore-status", "err", friendly.title, friendly.body, { showActions: true });
+    showCallout("recovery-status", "err", friendly.title, friendly.body, { showActions: true });
   }
 }
 
 // =============================================================================
-// Step 5: Offline Calibrated RAW -> Adobe DNG 1.4 Converter
+// Optional Tool (b) — Offline Calibrated RAW -> Adobe DNG 1.4 Converter
 // =============================================================================
-function renderCalibrationCard() {
+function renderCalibrationBar() {
   const cal = state.calibration;
-  const heading = $("cal-heading");
-  const badge = $("cal-badge");
-  const body = $("cal-body");
-  const forgetBtn = $("btn-forget-cal");
+  const summary = $("cal-summary");
   const loadBtn = $("btn-load-cal");
+  const forgetBtn = $("btn-forget-cal");
   const warpChk = $("chk-dng-warp");
+  const hint = $("convert-drawer-hint");
 
   if (cal && cal.lsciqBytes) {
     const hasWarp = Boolean(cal.leniqBytes);
-    heading.textContent = cal.hasCalibratedLsc
-      ? "Your camera's factory lens calibration is loaded"
-      : "Camera calibration file loaded";
-    badge.className = cal.hasCalibratedLsc ? "tag tag-ok" : "tag";
-    badge.textContent = cal.hasCalibratedLsc
-      ? hasWarp
-        ? "Lens shading + distortion ready"
-        : "Per-camera lens shading ready"
-      : "Generic lens table";
-    body.textContent = cal.hasCalibratedLsc
-      ? "Every converted DNG automatically receives your X half's own factory corner-shading profile alongside calibrated color and highlight accuracy. Remembered locally in this browser — even offline."
-      : "Calibration archive loaded locally in this browser. Standard X half color profile is active.";
-    loadBtn.textContent = "Switch camera backup…";
+    if (cal.hasCalibratedLsc) {
+      summary.textContent = hasWarp
+        ? "Per-camera LSCIQ.BIN + LENIQ.BIN loaded locally"
+        : "Per-camera LSCIQ.BIN lens shading loaded locally";
+      hint.textContent = "Calibrated · works offline in any browser";
+    } else {
+      summary.textContent = "Camera calibration loaded · standard color profile";
+      hint.textContent = "Works in any browser, including Safari, Firefox & Windows";
+    }
+    loadBtn.textContent = "Switch backup";
     forgetBtn.hidden = false;
     warpChk.disabled = !hasWarp;
     if (!hasWarp) warpChk.checked = false;
   } else {
-    heading.textContent = "Standard X half color profile ready";
-    badge.className = "tag";
-    badge.textContent = "Neutral lens profile";
-    body.textContent =
-      "You can convert RAW photos right away. If you add your Step 3 safety backup .zip (or LSCIQ.BIN) once, x.5 remembers your camera's exact factory lens-shading calibration in this browser for accurate corner brightness on every photo.";
-    loadBtn.textContent = "Add camera backup .zip or calibration…";
+    summary.textContent = "Standard X half color profile · add backup .zip for per-camera shading";
+    hint.textContent = "Works in any browser, including Safari, Firefox & Windows";
+    loadBtn.textContent = "Load backup .zip or calibration";
     forgetBtn.hidden = true;
     warpChk.checked = false;
     warpChk.disabled = true;
@@ -1782,8 +2037,8 @@ async function handleCalibrationFileSelected(file) {
       showCallout(
         "dng-status",
         "ok",
-        "Camera lens calibration loaded and remembered",
-        "Your X half's per-camera lens calibration is now saved locally in this browser and will be applied automatically whenever you convert RAW photos.",
+        "Per-camera calibration cached locally",
+        "Applied automatically to every converted DNG in this browser, including offline.",
         { showActions: false },
       );
       return;
@@ -1791,7 +2046,7 @@ async function handleCalibrationFileSelected(file) {
 
     const parsed = await state.worker.call("inspect_calibration_file", { file });
     if (parsed.kind === "lsciq") {
-      const merged = {
+      await persistAndApplyCalibration({
         cameraFingerprint: state.calibration?.cameraFingerprint || parsed.summary.sha256,
         hasCalibratedLsc: parsed.summary.has_calibrated_per_unit,
         lsciqBytes: parsed.bytes,
@@ -1800,22 +2055,21 @@ async function handleCalibrationFileSelected(file) {
         deftpxl1Bytes: state.calibration?.deftpxl1Bytes || null,
         bpcapBytes: state.calibration?.bpcapBytes || null,
         manifestJson: state.calibration?.manifestJson || null,
-      };
-      await persistAndApplyCalibration(merged);
+      });
       showCallout(
         "dng-status",
         "ok",
-        "Lens-shading calibration loaded and remembered",
-        "Your camera's lens-shading tables were verified and saved in this browser.",
+        "Lens shading calibration (LSCIQ.BIN) loaded",
+        "Cached locally for offline DNG conversion.",
         { showActions: false },
       );
-    } else if (parsed.kind === "leniq") {
+    } else {
       if (!state.calibration?.lsciqBytes) {
         showCallout(
           "dng-status",
           "warn",
-          "Add your backup .zip or LSCIQ.BIN first",
-          "Lens distortion calibration was verified — add your backup .zip or LSCIQ.BIN as well to save the complete lens profile.",
+          "Load your backup .zip or LSCIQ.BIN first",
+          "Add your backup .zip or LSCIQ.BIN first, then attach LENIQ.BIN for distortion metadata.",
           { showActions: false },
         );
         return;
@@ -1824,11 +2078,12 @@ async function handleCalibrationFileSelected(file) {
         ...state.calibration,
         leniqBytes: parsed.bytes,
       });
+      $("chk-dng-warp").checked = true;
       showCallout(
         "dng-status",
         "ok",
-        "Lens distortion profile added",
-        "You can now enable optional lens distortion correction whenever converting photos.",
+        "Lens distortion profile (LENIQ.BIN) loaded",
+        "Non-destructive distortion metadata is enabled for your next conversion.",
         { showActions: false },
       );
     }
@@ -1844,46 +2099,38 @@ async function handleForgetCalibration() {
   try {
     await clearAllCameraProfiles();
   } catch {
-    // Ignore cleanup errors when storage is disabled.
+    // Ignore storage deletion failure.
   }
-  renderCalibrationCard();
-  updateWizardChrome();
+  renderCalibrationBar();
+  updateChrome();
   showCallout(
     "dng-status",
     "ok",
-    "Saved camera calibration removed from this browser",
-    "You can still convert RAW photos with the standard profile or add a backup .zip again anytime.",
+    "Cached calibration removed",
+    "Your saved backup .zip on disk was not changed.",
     { showActions: false },
   );
 }
 
-function ingestPhotoEntries(entries) {
-  // Pair `.RAW` captures with same-stem `.JPG`/`.JPEG` (EXIF) and `.DAK` (dark frame).
-  const byKey = new Map();
-  for (const existing of state.dngQueue) {
-    byKey.set(existing.key, existing);
-  }
-  const pendingSidecars = new Map();
+function addFilesToDngQueue(entries) {
+  const byKey = new Map(state.dngQueue.map((item) => [item.key, item]));
+  const incoming = new Map();
 
   for (const item of entries) {
-    const file = item.file;
-    const baseName = String(item.name || file.name || "")
-      .split(/[\\/]/)
-      .pop();
-    const dot = baseName.lastIndexOf(".");
-    if (dot <= 0) continue;
-    const ext = baseName.slice(dot + 1).toLowerCase();
-    const stem = stemOf(baseName);
+    const file = item.file || item;
+    const name = String(item.name || file.name || "");
+    const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
+    if (!["raw", "jpg", "jpeg", "dak"].includes(ext)) continue;
+    const stem = stemOf(name);
     const key = item.groupKey || stem.toUpperCase();
-
-    let bucket = pendingSidecars.get(key);
+    let bucket = incoming.get(key);
     if (!bucket) {
-      bucket = { rawFile: null, rawName: null, jpgFile: null, dakFile: null, stem };
-      pendingSidecars.set(key, bucket);
+      bucket = { key, stem, rawFile: null, rawName: null, jpgFile: null, dakFile: null };
+      incoming.set(key, bucket);
     }
     if (ext === "raw") {
       bucket.rawFile = file;
-      bucket.rawName = baseName;
+      bucket.rawName = name;
       bucket.stem = stem;
     } else if (ext === "jpg" || ext === "jpeg") {
       bucket.jpgFile = file;
@@ -1892,8 +2139,8 @@ function ingestPhotoEntries(entries) {
     }
   }
 
-  let addedOrUpdated = 0;
-  for (const [key, bucket] of pendingSidecars.entries()) {
+  let updated = 0;
+  for (const [key, bucket] of incoming.entries()) {
     const existing = byKey.get(key);
     if (existing) {
       if (bucket.rawFile) {
@@ -1905,7 +2152,7 @@ function ingestPhotoEntries(entries) {
       }
       if (bucket.jpgFile) existing.jpgFile = bucket.jpgFile;
       if (bucket.dakFile) existing.dakFile = bucket.dakFile;
-      addedOrUpdated += 1;
+      updated += 1;
     } else if (bucket.rawFile) {
       byKey.set(key, {
         key,
@@ -1919,7 +2166,7 @@ function ingestPhotoEntries(entries) {
         note: "",
         dngBlob: null,
       });
-      addedOrUpdated += 1;
+      updated += 1;
     }
   }
 
@@ -1928,12 +2175,12 @@ function ingestPhotoEntries(entries) {
   );
   renderDngQueue();
 
-  if (addedOrUpdated === 0) {
+  if (updated === 0) {
     showCallout(
       "dng-status",
       "warn",
-      "No .RAW photos found in that selection",
-      "Select one or more DSCFxxxx.RAW files (and optionally their matching .JPG files) from your X half's SD card.",
+      "No .RAW files found",
+      "Select one or more DSCFxxxx.RAW captures (plus optional matching .JPG and .DAK files).",
       { showActions: false },
     );
   } else {
@@ -1949,7 +2196,7 @@ function renderDngQueue() {
   $("btn-clear-dng").hidden = count === 0 || state.dngRunning;
   $("btn-convert-all").disabled = count === 0 || state.dngRunning;
   $("btn-convert-all").textContent =
-    count <= 1 ? "Convert to DNG" : `Convert ${count} photos to DNG`;
+    count <= 1 ? "Convert to DNG" : `Convert ${count} photos`;
 
   if (count === 0) {
     list.replaceChildren();
@@ -1960,10 +2207,10 @@ function renderDngQueue() {
   const skippedCount = state.dngQueue.filter((q) => q.status === "skipped").length;
   $("dng-queue-summary").textContent =
     doneCount > 0 || skippedCount > 0
-      ? `${doneCount} converted${skippedCount ? ` · ${skippedCount} skipped` : ""} of ${count}`
-      : `${count} ${count === 1 ? "photo" : "photos"} ready`;
+      ? `${doneCount} done${skippedCount ? ` · ${skippedCount} skipped` : ""} / ${count}`
+      : `${count} ${count === 1 ? "photo" : "photos"}`;
 
-  const fragment = document.createDocumentFragment();
+  const frag = document.createDocumentFragment();
   for (const item of state.dngQueue) {
     const li = document.createElement("li");
     li.className = "queue-row";
@@ -1978,11 +2225,11 @@ function renderDngQueue() {
 
     const sub = document.createElement("span");
     sub.className = "queue-sub";
-    const extras = [formatMegabytes(item.rawFile.size)];
-    if (item.jpgFile) extras.push("camera settings from .JPG");
-    if (item.dakFile) extras.push("dark frame paired");
-    if (item.note) extras.push(item.note);
-    sub.textContent = extras.join(" · ");
+    const meta = [formatMegabytes(item.rawFile.size)];
+    if (item.jpgFile) meta.push("EXIF paired");
+    if (item.dakFile) meta.push("dark frame paired");
+    if (item.note) meta.push(item.note);
+    sub.textContent = meta.join(" · ");
     main.appendChild(sub);
 
     const right = document.createElement("div");
@@ -1991,16 +2238,16 @@ function renderDngQueue() {
     const tag = document.createElement("span");
     if (item.status === "done") {
       tag.className = "tag tag-ok";
-      tag.textContent = "Verified DNG";
+      tag.textContent = "Verified";
     } else if (item.status === "working") {
       tag.className = "tag tag-warn";
       tag.textContent = "Converting…";
     } else if (item.status === "skipped") {
       tag.className = "tag";
-      tag.textContent = "Already converted";
+      tag.textContent = "Skipped";
     } else if (item.status === "error") {
       tag.className = "tag tag-err";
-      tag.textContent = "Check file";
+      tag.textContent = "Failed";
     } else {
       tag.className = "tag";
       tag.textContent = "Ready";
@@ -2017,18 +2264,17 @@ function renderDngQueue() {
     }
 
     li.append(main, right);
-    fragment.appendChild(li);
+    frag.appendChild(li);
   }
-  list.replaceChildren(fragment);
+  list.replaceChildren(frag);
 }
 
 async function handlePickDngOutDir() {
   if (!state.fsAccessAvailable) return;
   try {
-    const dir = await pickSdDirectory("readwrite");
-    state.dngOutDirHandle = dir;
+    state.dngOutDirHandle = await pickSdDirectory("readwrite");
     const lbl = $("dng-outdir-label");
-    lbl.textContent = "Saving directly to chosen folder";
+    lbl.textContent = "Saving to chosen folder";
     lbl.hidden = false;
   } catch (err) {
     if (!isUserPickerCancel(err)) {
@@ -2066,9 +2312,9 @@ async function runDngBatchConversion() {
         (await fileExistsInDirectory(state.dngOutDirHandle, item.dngName))
       ) {
         item.status = "skipped";
-        item.note = "kept existing .DNG";
+        item.note = "already exists";
         skipped += 1;
-        setProgress("dng", true, (i + 1) / total, `Skipped ${item.dngName} (already exists)`);
+        setProgress("dng", true, (i + 1) / total, `Skipped ${item.dngName}`);
         renderDngQueue();
         continue;
       }
@@ -2096,25 +2342,24 @@ async function runDngBatchConversion() {
               "dng",
               true,
               (i + subFrac) / total,
-              `Converting photo ${i + 1} of ${total} (${item.rawName})…`,
+              `Converting ${i + 1} of ${total} (${item.rawName})…`,
             ),
         );
 
         const s = res.summary;
-        const profileNote = s.lsc_table_applied
-          ? `per-camera lens shading (${s.lsc_table_applied})`
-          : "neutral lens profile";
+        const lscNote = s.lsc_table_applied
+          ? `per-camera LSC (${s.lsc_table_applied})`
+          : "neutral LSC";
 
         if (state.dngOutDirHandle) {
           await writeDngToDirectory(state.dngOutDirHandle, item.dngName, res.dngBytes);
-          item.dngBlob = null; // Release immediately so 500-photo batches stay bounded in memory.
-          item.note = `${s.active_width}×${s.active_height} · ${profileNote} · saved to folder`;
+          item.dngBlob = null;
+          item.note = `${s.active_width}×${s.active_height} · ${lscNote}`;
         } else {
           const blob = new Blob([res.dngBytes], { type: "image/x-adobe-dng" });
           triggerBlobDownload(blob, item.dngName);
-          // Retain individual re-save button only for small selections so large batches stay lean.
           item.dngBlob = total <= 8 ? blob : null;
-          item.note = `${s.active_width}×${s.active_height} · ${profileNote}`;
+          item.note = `${s.active_width}×${s.active_height} · ${lscNote}`;
         }
         item.status = "done";
         converted += 1;
@@ -2135,73 +2380,40 @@ async function runDngBatchConversion() {
 
   if (failed === 0 && !state.dngCancelRequested) {
     state.lastErrorCode = "NONE";
-    const calTip = state.calibration?.hasCalibratedLsc
-      ? "Each file was verified losslessly with your camera's factory lens profile applied."
-      : "Each file was verified losslessly and is ready to open in Lightroom, Capture One, or Apple Photos. (Tip: add your Step 3 backup .zip above anytime for per-camera corner-brightness calibration.)";
     showCallout(
       "dng-status",
       "ok",
       converted === 1
-        ? "1 photo converted to Adobe DNG"
-        : `${converted} photos converted to Adobe DNG${skipped ? ` (${skipped} already existed)` : ""}`,
-      calTip,
+        ? "1 photo converted to Adobe DNG 1.4"
+        : `${converted} photos converted to Adobe DNG 1.4${skipped ? ` (${skipped} skipped)` : ""}`,
+      state.calibration?.hasCalibratedLsc
+        ? "Verified losslessly with your camera's non-destructive lens profile."
+        : "Verified losslessly and ready for Lightroom, Capture One, Apple Photos, or Darktable.",
       { showActions: false },
     );
   } else if (state.dngCancelRequested) {
     showCallout(
       "dng-status",
       "warn",
-      "Batch stopped",
-      `Converted ${converted} of ${total} photos before stopping. Your original files were untouched.`,
+      "Conversion stopped",
+      `Converted ${converted} of ${total} before stopping.`,
       { showActions: false },
     );
   } else {
     showCallout(
       "dng-status",
       "err",
-      `Converted ${converted} of ${total} photos (${failed} could not be converted)`,
-      "Check the highlighted rows below, or click 'Get help with this issue' to copy a diagnostic summary.",
+      `${converted} converted · ${failed} could not be converted`,
+      "Check the items marked Failed below. Your original .RAW files were untouched.",
       { showActions: true },
     );
   }
 }
 
 // =============================================================================
-// Privacy-First Help & Diagnostics Modal (SPEC.md §8.6)
+// Windows banner & privacy-first Feedback modal (SPEC.md §8.3.2, §8.6)
 // =============================================================================
 let currentDiagBundle = null;
-
-async function refreshHelpDialogPreview() {
-  if (!state.worker) return;
-  const category = $("help-category-select").value || "bug-report";
-  const includeDiag = $("chk-include-diag").checked;
-  currentDiagBundle = await state.worker.call(
-    "build_diagnostics",
-    buildDiagInput({
-      category,
-      include_diagnostics: includeDiag,
-    }),
-  );
-
-  const hasPreview =
-    includeDiag || (category === "firmware-support" && Boolean(state.unsupportedReport));
-  $("help-preview").textContent = hasPreview
-    ? currentDiagBundle.preview_text
-    : "No technical summary will be attached — clicking Open GitHub report opens a blank issue template.";
-  $("btn-copy-diag").disabled = !hasPreview;
-  $("btn-github-diag").href = currentDiagBundle.github_issue_url;
-
-  const fallbackBtn = $("btn-fallback-diag");
-  if (currentDiagBundle.fallback_url) {
-    fallbackBtn.textContent =
-      currentDiagBundle.fallback_kind === "mailto" ? "Send by email" : "Send without GitHub";
-    fallbackBtn.href = currentDiagBundle.fallback_url;
-    fallbackBtn.hidden = false;
-  } else {
-    fallbackBtn.hidden = true;
-  }
-}
-
 let windowsDiagBundle = null;
 
 async function configureWindowsBanner() {
@@ -2216,18 +2428,45 @@ async function configureWindowsBanner() {
     const fb = $("btn-windows-fallback");
     if (windowsDiagBundle.fallback_url) {
       fb.textContent =
-        windowsDiagBundle.fallback_kind === "mailto"
-          ? "Request by email (no account)"
-          : "Request without GitHub";
+        windowsDiagBundle.fallback_kind === "mailto" ? "Request by email" : "Request without GitHub";
       fb.href = windowsDiagBundle.fallback_url;
       fb.hidden = false;
     } else {
       fb.hidden = true;
     }
   } catch {
-    // Keep static pre-filled windows-support.yml href if worker call ever fails.
+    // Static pre-filled windows-support.yml href remains in place.
   }
   banner.hidden = false;
+}
+
+async function refreshHelpDialogPreview() {
+  const category = $("help-category-select").value;
+  const includeDiag = $("chk-include-diag").checked;
+  $("help-copy-feedback").textContent = "";
+
+  currentDiagBundle = await state.worker.call(
+    "build_diagnostics",
+    buildDiagInput({ category, include_diagnostics: includeDiag }),
+  );
+
+  const hasPreview =
+    includeDiag || (category === "firmware-support" && Boolean(state.unsupportedReport));
+  $("help-preview").textContent = hasPreview
+    ? currentDiagBundle.preview_text
+    : "No diagnostics attached — opens a blank issue form.";
+  $("btn-copy-diag").disabled = !hasPreview;
+  $("btn-github-diag").href = currentDiagBundle.github_issue_url;
+
+  const fallbackBtn = $("btn-fallback-diag");
+  if (currentDiagBundle.fallback_url) {
+    fallbackBtn.textContent =
+      currentDiagBundle.fallback_kind === "mailto" ? "Send by email" : "Send without GitHub";
+    fallbackBtn.href = currentDiagBundle.fallback_url;
+    fallbackBtn.hidden = false;
+  } else {
+    fallbackBtn.hidden = true;
+  }
 }
 
 async function openHelpDialog(preferredCategory = null) {
@@ -2236,14 +2475,14 @@ async function openHelpDialog(preferredCategory = null) {
   if (offlineNote) {
     offlineNote.hidden = typeof navigator === "undefined" || navigator.onLine !== false;
   }
-  const defaultCategory =
+  const category =
     preferredCategory ||
     (state.lastErrorCode === "E_FW_UNSUPPORTED_VERSION"
       ? "firmware-support"
       : state.isWindows
         ? "windows-support"
         : "bug-report");
-  $("help-category-select").value = defaultCategory;
+  $("help-category-select").value = category;
   await refreshHelpDialogPreview();
   const dialog = $("help-dialog");
   if (typeof dialog.showModal === "function") {
@@ -2263,84 +2502,110 @@ function closeHelpDialog() {
 }
 
 // =============================================================================
-// Drag-and-drop wiring & event bindings
+// Event wiring & startup
 // =============================================================================
-function bindDropzone(el, onFiles) {
-  el.addEventListener("dragenter", (e) => {
-    e.preventDefault();
-    el.classList.add("is-dragover");
-  });
-  el.addEventListener("dragover", (e) => {
-    e.preventDefault();
-    el.classList.add("is-dragover");
-  });
-  el.addEventListener("dragleave", (e) => {
-    if (!el.contains(e.relatedTarget)) {
-      el.classList.remove("is-dragover");
-    }
-  });
-  el.addEventListener("drop", (e) => {
-    e.preventDefault();
-    el.classList.remove("is-dragover");
-    const files = Array.from(e.dataTransfer?.files || []);
-    if (files.length > 0) onFiles(files);
-  });
-}
-
 function bindUiEvents() {
-  // Step tabs + Left/Right arrow navigation
+  // 3-step rail & continuation buttons
   for (const s of STEPS) {
-    const tab = $(`tab-${s}`);
-    tab.addEventListener("click", () => selectStep(s));
-    tab.addEventListener("keydown", (e) => {
-      const idx = STEPS.indexOf(s);
-      if (e.key === "ArrowRight") {
-        e.preventDefault();
-        const next = STEPS[(idx + 1) % STEPS.length];
-        $(`tab-${next}`).focus();
-        selectStep(next);
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        const prev = STEPS[(idx - 1 + STEPS.length) % STEPS.length];
-        $(`tab-${prev}`).focus();
-        selectStep(prev);
-      }
-    });
+    $(`tab-${s}`).addEventListener("click", () => selectStep(s));
   }
-
   for (const btn of document.querySelectorAll("[data-goto]")) {
     btn.addEventListener("click", () => selectStep(btn.getAttribute("data-goto")));
   }
 
-  $("btn-banner-dng").addEventListener("click", () => selectStep("convert"));
+  // Quiet single-open accordion behavior for secondary tool drawers
+  for (const name of DRAWERS) {
+    const el = $(`drawer-${name}`);
+    el.addEventListener("toggle", () => {
+      if (el.open) {
+        for (const other of DRAWERS) {
+          if (other !== name) {
+            const otherEl = $(`drawer-${other}`);
+            if (otherEl && otherEl.open) otherEl.open = false;
+          }
+        }
+        state.activeDrawer = name;
+      } else if (state.activeDrawer === name) {
+        state.activeDrawer = null;
+      }
+      updateChrome();
+    });
+  }
 
-  // Step 1
-  $("btn-pick-fw").addEventListener("click", () => $("input-fw-file").click());
-  $("input-fw-file").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) handleFirmwareFileSelected(file);
+  // Direct drawer openers (Step 3, Step 2 inline G3 helper, Windows & Safari/Firefox banners)
+  $("btn-ready-open-convert").addEventListener("click", () => openDrawer("convert"));
+  $("btn-ready-open-restore").addEventListener("click", () => openDrawer("restore"));
+  $("btn-windows-dng").addEventListener("click", () => openDrawer("convert"));
+  $("btn-banner-dng").addEventListener("click", () => openDrawer("convert"));
+  $("btn-open-trial-inline").addEventListener("click", () => openDrawer("trial"));
+
+  // Step 1 — Firmware & SD preparation
+  $("btn-pick-fw").addEventListener("click", () => {
+    $("input-fw-file").value = "";
+    $("input-fw-file").click();
   });
-  bindDropzone($("fw-dropzone"), (files) => handleFirmwareFileSelected(files[0]));
+  $("input-fw-file").addEventListener("change", (e) => {
+    handleFirmwareFileSelected(e.target.files?.[0]);
+  });
+  wireDropzone($("fw-dropzone"), (files) => handleFirmwareFileSelected(files[0]));
 
   $("btn-copy-fw-report").addEventListener("click", async () => {
-    const text = state.unsupportedDiag?.preview_text || "";
+    const text = state.unsupportedDiag?.preview_text;
     if (!text) return;
     const ok = await copyTextToClipboard(text);
-    $("btn-copy-fw-report").textContent = ok ? "Copied report" : "Select preview below to copy";
-    setTimeout(() => {
-      $("btn-copy-fw-report").textContent = "Copy version report";
-    }, 2500);
+    if (ok) {
+      $("btn-copy-fw-report").textContent = "Copied";
+      setTimeout(() => {
+        $("btn-copy-fw-report").textContent = "Copy report";
+      }, 2200);
+    }
   });
 
-  $("btn-prep-sd").addEventListener("click", () => handlePrepareSdWithDirtyCapture());
+  $("btn-prep-sd").addEventListener("click", () => handlePrepareSdClick({ cleanExisting: false }));
   $("btn-prep-sd-clean").addEventListener("click", () =>
     handlePrepareSdClick({ cleanExisting: true }),
   );
   $("btn-download-prep").addEventListener("click", () => handleManualDownloadPrep());
+  $("btn-verify-staged-fw").addEventListener("click", () => {
+    $("input-staged-readback").value = "";
+    $("input-staged-readback").click();
+  });
+  $("input-staged-readback").addEventListener("change", (e) => {
+    handleManualStagedReadback(e.target.files?.[0]);
+  });
 
-  // Step 2
-  $("btn-trial-connect").addEventListener("click", () => connectCameraFor("trial-status"));
+  // Step 2 — Mandatory backup, inline gate recovery, checkboxes & Path 2B unlock
+  $("btn-backup-run").addEventListener("click", () =>
+    runCameraBackupDump({ useLinux5Fallback: false }),
+  );
+  $("btn-backup-retry-alt").addEventListener("click", () =>
+    runCameraBackupDump({ useLinux5Fallback: true }),
+  );
+  $("btn-backup-verify-sd").addEventListener("click", () => handleVerifyAndSaveBackupFromSd());
+  $("btn-backup-load-zip").addEventListener("click", () => {
+    $("input-backup-zip").value = "";
+    $("input-backup-zip").click();
+  });
+  $("input-backup-zip").addEventListener("change", (e) => {
+    handleImportExistingBackupZip(e.target.files?.[0]);
+  });
+
+  $("btn-restage-sd").addEventListener("click", () => handleRestageSdInStep2());
+  $("btn-verify-gate-raw").addEventListener("click", () => {
+    $("input-gate-raw").value = "";
+    $("input-gate-raw").click();
+  });
+  $("input-gate-raw").addEventListener("change", (e) => {
+    handleVerifyTrialRaw(e.target.files?.[0], { statusId: "install-final-status" });
+  });
+
+  $("chk-battery-ready").addEventListener("change", () => updateChrome());
+  $("chk-risk-ack").addEventListener("change", () => updateChrome());
+  $("btn-run-install").addEventListener("click", () => handleCommitInstallOnCamera());
+  $("btn-cleanup-sd").addEventListener("click", () => handleCleanupSdAfterInstall());
+  $("btn-goto-ready").addEventListener("click", () => selectStep("ready"));
+
+  // Optional (a) — Try RAW in memory first
   $("btn-trial-enable").addEventListener("click", () =>
     runTrial({ enable: true, triggerCapture: false }),
   );
@@ -2350,106 +2615,46 @@ function bindUiEvents() {
   $("btn-trial-disable").addEventListener("click", () =>
     runTrial({ enable: false, triggerCapture: false }),
   );
-  $("btn-pick-trial-raw").addEventListener("click", () => $("input-trial-raw").click());
+  $("btn-trial-prep-sd").addEventListener("click", () =>
+    handleTrialOnlySdPrep({ cleanExisting: false }),
+  );
+  $("btn-trial-clean-sd").addEventListener("click", () =>
+    handleTrialOnlySdPrep({ cleanExisting: true }),
+  );
+  $("btn-pick-trial-raw").addEventListener("click", () => {
+    $("input-trial-raw").value = "";
+    $("input-trial-raw").click();
+  });
   $("input-trial-raw").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) handleVerifyTrialRaw(file);
+    handleVerifyTrialRaw(e.target.files?.[0], { statusId: "trial-status" });
   });
 
-  // Step 3
-  $("btn-backup-connect").addEventListener("click", () => connectCameraFor("backup-status"));
-  $("btn-backup-dump").addEventListener("click", () =>
-    runCameraBackupDump({ useLinux5Fallback: false }),
-  );
-  $("btn-backup-retry-alt").addEventListener("click", () =>
-    runCameraBackupDump({ useLinux5Fallback: true }),
-  );
-  $("btn-backup-pack").addEventListener("click", () => handleVerifyAndSaveBackupFromSd());
-  $("btn-backup-prepare-recovery").addEventListener("click", () =>
-    handleStageEmergencyRecovery("backup", "backup-status"),
-  );
-  $("chk-backup-saved").addEventListener("change", (e) => {
-    state.backupAcked = Boolean(e.target.checked && state.backupSummary);
-    updateWizardChrome();
+  // Optional (b) — Offline RAW -> DNG converter
+  $("btn-load-cal").addEventListener("click", () => {
+    $("input-cal-file").value = "";
+    $("input-cal-file").click();
   });
-  $("btn-import-backup-zip").addEventListener("click", () => $("input-backup-zip").click());
-  $("input-backup-zip").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) handleImportExistingBackupZip(file);
-  });
-
-  // Step 4 mode switch, Install, and Restore
-  $("mode-btn-install").addEventListener("click", () => {
-    setInstallMode("install");
-    selectStep("install");
-  });
-  $("mode-btn-restore").addEventListener("click", () => {
-    setInstallMode("restore");
-    selectStep("install");
-  });
-
-  $("btn-stage-install").addEventListener("click", () => handleStageInstallToSd());
-  $("btn-verify-staged-brn").addEventListener("click", () => $("input-readback-brn").click());
-  $("input-readback-brn").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) handleManualInstallReadback(file);
-  });
-  $("chk-battery-ready").addEventListener("change", () => updateWizardChrome());
-  $("btn-install-connect").addEventListener("click", () =>
-    connectCameraFor("install-final-status"),
-  );
-  $("btn-run-install").addEventListener("click", () => handleCommitInstallOnCamera());
-  $("btn-cleanup-sd").addEventListener("click", () => handleCleanupSdAfterInstall());
-
-  $("btn-stage-restore").addEventListener("click", () => handleStageFactoryRestore());
-  $("btn-verify-restore-file").addEventListener("click", () => $("input-restore-readback").click());
-  $("input-restore-readback").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) handleVerifyRestoreFileOnSd(file);
-  });
-  $("btn-stage-emergency").addEventListener("click", () =>
-    handleStageEmergencyRecovery("restore", "restore-status"),
-  );
-  $("btn-verify-emergency-file").addEventListener("click", () =>
-    $("input-emergency-readback").click(),
-  );
-  $("input-emergency-readback").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) handleVerifyEmergencyFile(file);
-  });
-  $("btn-restore-connect").addEventListener("click", () => connectCameraFor("restore-status"));
-  $("btn-restore-calibration").addEventListener("click", () => handleRestoreCalibration());
-
-  // Step 5
-  $("btn-load-cal").addEventListener("click", () => $("input-cal-file").click());
   $("input-cal-file").addEventListener("change", (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (file) handleCalibrationFileSelected(file);
+    handleCalibrationFileSelected(e.target.files?.[0]);
   });
   $("btn-forget-cal").addEventListener("click", () => handleForgetCalibration());
 
-  $("btn-pick-raw-files").addEventListener("click", () => $("input-raw-files").click());
-  $("input-raw-files").addEventListener("change", (e) => {
-    const files = Array.from(e.target.files || []);
-    e.target.value = "";
-    if (files.length > 0) {
-      ingestPhotoEntries(files.map((file) => ({ file, name: file.name })));
-    }
+  $("btn-pick-raw-files").addEventListener("click", () => {
+    $("input-raw-files").value = "";
+    $("input-raw-files").click();
   });
-  bindDropzone($("dng-dropzone"), (files) =>
-    ingestPhotoEntries(files.map((file) => ({ file, name: file.name }))),
-  );
+  $("input-raw-files").addEventListener("change", (e) => {
+    const files = e.target.files;
+    if (files && files.length > 0) addFilesToDngQueue(Array.from(files));
+  });
+  wireDropzone($("dng-dropzone"), (files) => addFilesToDngQueue(files));
+
   $("btn-pick-raw-sd").addEventListener("click", async () => {
+    if (!state.fsAccessAvailable) return;
     try {
       const dir = await pickSdDirectory("read");
       const found = await scanPhotoDirectoryReadOnly(dir);
-      ingestPhotoEntries(found);
+      addFilesToDngQueue(found);
     } catch (err) {
       if (!isUserPickerCancel(err)) {
         const friendly = recordError(err);
@@ -2469,23 +2674,48 @@ function bindUiEvents() {
     renderDngQueue();
   });
 
-  // Help & Diagnostics modal triggers (header, footer, and every inline error callout)
+  // Optional (c) — Restore factory firmware
+  $("btn-stage-restore").addEventListener("click", () => handleStageFactoryRestore());
+  $("btn-verify-restore-file").addEventListener("click", () => {
+    $("input-restore-readback").value = "";
+    $("input-restore-readback").click();
+  });
+  $("input-restore-readback").addEventListener("change", (e) => {
+    handleVerifyRestoreFileOnSd(e.target.files?.[0]);
+  });
+
+  // Optional (d) — Emergency SD recovery (`firmware.brn`)
+  $("btn-stage-emergency").addEventListener("click", () => handleStageEmergencyRecovery());
+  $("btn-verify-emergency-file").addEventListener("click", () => {
+    $("input-emergency-readback").value = "";
+    $("input-emergency-readback").click();
+  });
+  $("input-emergency-readback").addEventListener("change", (e) => {
+    handleVerifyEmergencyFile(e.target.files?.[0]);
+  });
+  $("btn-restore-calibration").addEventListener("click", () => handleRestoreCalibration());
+
+  // Future directions -> Feedback modal (general-feedback)
+  $("btn-future-suggest").addEventListener("click", () => openHelpDialog("general-feedback"));
+
+  // Feedback & diagnostics entry points
   for (const id of [
     "btn-open-help",
     "btn-footer-help",
     "btn-global-error-help",
     "btn-fw-err-help",
     "btn-sd-prep-help",
-    "btn-trial-help",
     "btn-backup-help",
     "btn-install-help",
-    "btn-restore-help",
+    "btn-trial-help",
     "btn-dng-help",
+    "btn-restore-help",
+    "btn-recovery-help",
   ]) {
     $(id)?.addEventListener("click", () => openHelpDialog());
   }
-  $("btn-windows-dng")?.addEventListener("click", () => selectStep("convert"));
-  $("btn-windows-copy-diag")?.addEventListener("click", async () => {
+
+  $("btn-windows-copy-diag").addEventListener("click", async () => {
     const bundle =
       windowsDiagBundle ||
       (await state.worker.call(
@@ -2494,23 +2724,23 @@ function bindUiEvents() {
       ));
     const ok = await copyTextToClipboard(bundle.preview_text || "");
     const note = $("windows-banner-note");
-    if (note) {
-      note.textContent = ok
-        ? "Copied non-personal Windows setup summary to your clipboard — paste it into any message, or open GitHub above (free account required)."
-        : "Could not access clipboard automatically — click Feedback at top right to view and select the summary.";
-    }
+    note.textContent = ok
+      ? "Copied non-personal Windows diagnostics to clipboard."
+      : "Clipboard unavailable — open Feedback above to copy the summary.";
+    note.hidden = false;
   });
-  $("btn-banner-copy-link")?.addEventListener("click", async () => {
+
+  $("btn-banner-copy-link").addEventListener("click", async () => {
     const cleanUrl = `${window.location.origin}${window.location.pathname}`;
     const ok = await copyTextToClipboard(cleanUrl);
-    const btn = $("btn-banner-copy-link");
-    if (btn && ok) {
-      btn.textContent = "Link copied";
+    if (ok) {
+      $("btn-banner-copy-link").textContent = "Copied";
       setTimeout(() => {
-        btn.textContent = "Copy page link";
+        $("btn-banner-copy-link").textContent = "Copy link";
       }, 2200);
     }
   });
+
   $("btn-close-help").addEventListener("click", () => closeHelpDialog());
   $("help-dialog").addEventListener("click", (e) => {
     if (e.target === $("help-dialog")) closeHelpDialog();
@@ -2521,11 +2751,11 @@ function bindUiEvents() {
     if (!currentDiagBundle?.preview_text) return;
     const ok = await copyTextToClipboard(currentDiagBundle.preview_text);
     $("help-copy-feedback").textContent = ok
-      ? "Copied to clipboard. You can paste it into a GitHub issue or email."
-      : "Could not access the clipboard automatically — select and copy the text box above.";
+      ? "Copied to clipboard."
+      : "Clipboard unavailable — select and copy the text above.";
   });
 
-  // Safe, user-initiated Service Worker upgrade (never reloads mid-USB/SD/DNG operation)
+  // Safe user-initiated Service Worker rotation (never mid-USB/SD/DNG operation)
   $("btn-sw-update").addEventListener("click", () => {
     if (state.criticalOpActive || state.dngRunning || !state.waitingSw) return;
     navigator.serviceWorker.addEventListener(
@@ -2536,29 +2766,27 @@ function bindUiEvents() {
     state.waitingSw.postMessage({ type: "SKIP_WAITING" });
   });
 
-  // PWA installability & connectivity badges
+  // PWA install prompt & offline indicator
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     state.deferredInstallPrompt = event;
     $("btn-install-pwa").hidden = false;
   });
   $("btn-install-pwa").addEventListener("click", async () => {
-    const promptEvent = state.deferredInstallPrompt;
-    if (!promptEvent) return;
+    const ev = state.deferredInstallPrompt;
+    if (!ev) return;
     state.deferredInstallPrompt = null;
     $("btn-install-pwa").hidden = true;
-    await promptEvent.prompt();
+    await ev.prompt();
   });
   window.addEventListener("appinstalled", () => {
     state.deferredInstallPrompt = null;
     $("btn-install-pwa").hidden = true;
   });
-  window.addEventListener("online", () =>
-    updateOfflinePill(Boolean(navigator.serviceWorker?.controller)),
-  );
-  window.addEventListener("offline", () => updateOfflinePill(true));
+  window.addEventListener("online", () => updateOfflinePill());
+  window.addEventListener("offline", () => updateOfflinePill());
 
-  // Protect in-flight USB / SD writes from accidental tab close
+  // Guard active USB/SD operations against accidental tab close
   window.addEventListener("beforeunload", (event) => {
     if (state.criticalOpActive) {
       event.preventDefault();
@@ -2599,29 +2827,28 @@ async function registerServiceWorker() {
         }
       });
     });
-    if (reg.active || navigator.serviceWorker.controller) {
-      updateOfflinePill(true);
-    }
-    navigator.serviceWorker.ready.then(() => updateOfflinePill(true));
+    updateOfflinePill();
   } catch {
-    // App continues to work fully online even if a browser blocks Service Worker registration.
+    // Continue cleanly online if Service Worker registration is restricted.
   }
 }
 
 async function boot() {
-  // Stamp static links & release metadata from `config.js`.
   $("link-footer-repo").href = SITE_CONFIG.repoUrl;
+  $("link-footer-license").href = SITE_CONFIG.licenseUrl;
+  $("link-footer-fuji").href = SITE_CONFIG.fujifilmFirmwareUrl;
+  $("link-fuji-fw").href = SITE_CONFIG.fujifilmFirmwareUrl;
   $("link-banner-cli").href = SITE_CONFIG.repoUrl;
-  if ($("link-windows-issues")) {
-    $("link-windows-issues").href = SITE_CONFIG.windowsTrackingUrl;
-  }
+  $("link-windows-issues").href = SITE_CONFIG.windowsTrackingUrl;
+
   const commitSuffix =
-    SITE_CONFIG.gitCommit && SITE_CONFIG.gitCommit !== "dev" ? ` (${SITE_CONFIG.gitCommit})` : "";
+    SITE_CONFIG.gitCommit && SITE_CONFIG.gitCommit !== "dev" ? ` · ${SITE_CONFIG.gitCommit}` : "";
   const displayVer = SITE_CONFIG.appVersion.startsWith("v")
     ? SITE_CONFIG.appVersion
     : `v${SITE_CONFIG.appVersion}`;
-  $("footer-version").textContent = `x.5 ${displayVer}${commitSuffix} · MIT License`;
+  $("footer-version").textContent = `x.5 ${displayVer}${commitSuffix}`;
 
+  applyReadyModeConfig();
   bindUiEvents();
   registerServiceWorker();
 
@@ -2633,7 +2860,7 @@ async function boot() {
 
     if (Array.isArray(init.registry) && init.registry.length > 0) {
       const supported = init.registry.map((r) => `Ver. ${r.fuji_display_version}`).join(", ");
-      $("hero-supported-fw").textContent = `Supports X half ${supported}`;
+      $("hero-supported-fw").textContent = `X half ${supported}`;
     }
 
     state.usb = new CameraUsbController({
@@ -2644,7 +2871,7 @@ async function boot() {
 
     await detectEnvironment();
 
-    // Restore most-recent saved per-camera calibration from IndexedDB for instant offline DNG use.
+    // Restore cached per-camera calibration from IndexedDB for instant offline DNG conversion.
     try {
       const profiles = await listCameraProfiles();
       if (profiles.length > 0) {
@@ -2654,17 +2881,22 @@ async function boot() {
         }
       }
     } catch {
-      // IndexedDB unavailable (e.g. strict private mode); continue cleanly.
+      // IndexedDB unavailable; continue cleanly.
     }
-    renderCalibrationCard();
+    renderCalibrationBar();
 
     const initialHash = window.location.hash.replace(/^#/, "");
-    selectStep(initialHash || "prepare", { updateHash: false });
+    if (DRAWERS.includes(initialHash)) {
+      selectStep("prepare", { updateHash: false });
+      openDrawer(initialHash, { scroll: true, updateHash: false });
+    } else {
+      selectStep(initialHash || "prepare", { updateHash: false });
+    }
     document.documentElement.dataset.x5Ready = "1";
   } catch (err) {
     const friendly = recordError(err);
-    $("global-error-title").textContent = "This browser could not start the x.5 engine";
-    $("global-error-body").textContent = `${friendly.body} Make sure you're using a current version of Google Chrome, Microsoft Edge, Safari, or Firefox with WebAssembly enabled.`;
+    $("global-error-title").textContent = "Could not start the x.5 engine";
+    $("global-error-body").textContent = `${friendly.body} Use a current version of Chrome, Edge, Safari, or Firefox with WebAssembly enabled.`;
     $("global-error").hidden = false;
   }
 }

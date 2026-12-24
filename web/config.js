@@ -5,6 +5,7 @@
 //   - "mailto:address@example.org"    -> builds RFC 6068 mailto: via x5-core (<= 2,000 B)
 export const SITE_CONFIG = Object.freeze({
   repoUrl: "https://github.com/danielsuo/x.5",
+  licenseUrl: "https://github.com/danielsuo/x.5/blob/main/LICENSE",
   specUrl: "https://github.com/danielsuo/x.5/blob/main/SPEC.md",
   releasesUrl: "https://github.com/danielsuo/x.5/releases",
   windowsTrackingUrl:
@@ -13,6 +14,8 @@ export const SITE_CONFIG = Object.freeze({
     "https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/",
   appVersion: "v2.0.0-x.5.1",
   gitCommit: "dev",
+  // Flip to `true` once in-camera `IMAGE SIZE -> L+RAW / L / S` + native `.DNG` patch is promoted in `x5-core`.
+  nativeInCameraDng: false,
   feedback: Object.freeze({
     fallbackUrl: "",
   }),

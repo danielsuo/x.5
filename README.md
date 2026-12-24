@@ -1,10 +1,10 @@
 # x.5
 
-Uncompressed 12-bit RAW + JPEG capture and calibrated offline Adobe DNG 1.4 conversion for the **FUJIFILM X half (`X-HF1`)** — zero camera disassembly, mandatory verified camera backup, and one-step return to factory Fujifilm firmware.
+Uncompressed 12-bit RAW + JPEG capture and calibrated, non-destructive Adobe DNG 1.4 export for the **FUJIFILM X half (`X-HF1`)** — zero camera disassembly, mandatory verified camera backup, and one-step return to factory firmware.
 
 **Web App (no install required):** **<https://danielsuo.com/x.5>** *(served via <https://www.danielsuo.com/x.5/>)*
 
-> **Disclaimer:** `x.5` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by FUJIFILM Corporation. Modifying camera firmware is done at your own risk and may affect your warranty. `x.5` never hosts or redistributes Fujifilm firmware — bring your own official `FPUPDATE.DAT` from [Fujifilm's X half support page](https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/).
+> **Notice:** `x.5` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by FUJIFILM Corporation or Adobe Inc. No proprietary firmware or copyrighted assets are distributed here — you supply your own official `FPUPDATE.DAT`, verified and patched 100% locally. Provided **"as is"** without warranty; modifying firmware is at your own risk and may void your manufacturer warranty. See [Disclaimers, Safety & Privacy](#disclaimers-safety--privacy).
 
 ## Supported Firmware
 
@@ -12,16 +12,17 @@ Uncompressed 12-bit RAW + JPEG capture and calibrated offline Adobe DNG 1.4 conv
 |---|---|---|---|
 | FUJIFILM X half (`X-HF1`) | `Ver. 2.00` (internal `2.00.06`) | `v2.0.0-x.5.1` | Supported |
 
-Every release of `x.5` is version-matched to an exact, SHA-256-verified official Fujifilm firmware file (`v<fuji_version>-x.5.<rev>`). Dropping an unsupported X half firmware version halts safely before any camera action and offers a one-click support request.
+Every `x.5` release is locked to an exact, SHA-256-verified official Fujifilm firmware file (`v<fuji_version>-x.5.<rev>`). Unrecognized or newer X half firmware versions fail closed before any camera action and offer a one-click support request.
 
-## Quickstart (Web App & Offline PWA)
+## Three-Step Setup (Web App & Offline PWA)
 
-1. Open **<https://danielsuo.com/x.5>** in **Google Chrome** or **Microsoft Edge** on macOS, ChromeOS, Android (with a USB-C data cable), or Linux. *(Windows camera setup is not supported yet — click **Request Windows support** on the page. The offline **RAW → DNG** converter works in any modern browser, including Safari and Firefox, and can be installed as an offline app.)*
-2. **Prepare:** Drop your official Fujifilm X half `Ver. 2.00` `FPUPDATE.DAT` to confirm the `Ver. 2.00 → v2.0.0-x.5.1` match, prepare an in-camera-formatted SD card, then boot the camera into service mode (**`STILL/MOVIE → MOVIE`**, **`FLASH → ON`**, hold **`PLAY`** while switching **`POWER` on**) and connect a USB-C data cable.
-3. **Try RAW Once:** Optionally enable temporary RAW capture with zero permanent changes (resets on power-off) and inspect a real test `.RAW` shot.
-4. **Safety Backup:** Connect over WebUSB and save your verified `x.5-backup-xhalf-*.zip` (all per-camera calibration files, live firmware snapshot, read-only flash partitions, and emergency recovery file). Your lens shading calibration is also cached locally in your browser for DNG conversion.
-5. **Install or Restore:** Enable persistent RAW + JPEG shooting (after verified `Ver. 2.00` firmware, a verified test `.RAW`, a saved safety backup, and `>= 80%` battery), or restore 100% original Fujifilm `Ver. 2.00` firmware anytime (`PLAY` + Power On).
-6. **Convert RAW → DNG:** Drop `DSCFxxxx.RAW` files (with optional paired `.JPG` and `.DAK` files) to export calibrated, uncompressed 16-bit Adobe DNG 1.4 files — 100% locally and offline, with zero uploads or telemetry.
+Open **<https://danielsuo.com/x.5>** in **Google Chrome** or **Microsoft Edge** on macOS, Linux, ChromeOS, or Android (with a USB-C data cable).
+
+1. **Prepare:** Drop your official X half `Ver. 2.00` `FPUPDATE.DAT` from [Fujifilm Support](https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/) to confirm the `Ver. 2.00 → v2.0.0-x.5.1` match, then select an in-camera-formatted SD card (`>= 2 GB` free) to stage and read-back-verify `EnableTest.txt`, `X5_BACKUP/dump_mtd.sh`, and patched `FPUPDATE.DAT`.
+2. **Back Up & Install:** Boot the camera into Service Mode (`STILL/MOVIE → MOVIE`, `FLASH → ON`, hold `PLAY` + `POWER ON`), connect USB-C, save your verified `x.5-backup-xhalf-*.zip` (per-camera calibration, firmware snapshot, flash partitions, and emergency recovery `firmware.brn`, with `LSCIQ.BIN` cached locally), confirm `>= 80%` battery and the pre-install risk acknowledgement, unlock over USB-C, then unplug USB-C while ON and run `MENU → SET UP → USER SETTING → FIRMWARE` (~90 s–2 min) and clean temporary files off the SD card.
+3. **You're Ready:** Shoot normally (paired `.JPG` + untouched 12-bit `.RAW`, plus `.DAK` on Long Exposure NR) and export uncompressed 16-bit Adobe DNG 1.4 files with non-destructive per-camera lens shading (`OpcodeList2`), optional distortion metadata (`OpcodeList3`), and calibrated dual-illuminant color matrices.
+
+**Optional tools** on the page: temporary RAM-only RAW trial (no install, resets on power-off), offline `RAW → DNG` converter (works in any modern browser, including Safari, Firefox, and Windows), one-step factory firmware restore (`PLAY` + Power On, no USB cable), and emergency SD recovery (`firmware.brn`). Windows USB setup is not yet supported — use **Request Windows support** on the page.
 
 ## Developer & CLI Build
 
@@ -47,6 +48,13 @@ cargo run --release -p x5-cli -- identify-fw --list-supported
 cargo run --release -p x5-cli -- raw2dng DSCF0001.RAW
 ```
 
+## Disclaimers, Safety & Privacy
+
+- **Independent project & trademarks:** `x.5` is an independent, unofficial open-source project and is **not** affiliated with, endorsed by, or sponsored by FUJIFILM Corporation or Adobe Inc. FUJIFILM and X half are trademarks of FUJIFILM Corporation. Adobe, DNG, Lightroom, and Camera Raw are registered trademarks or trademarks of Adobe Inc. All other trademarks belong to their respective owners.
+- **No proprietary firmware or copyrighted assets:** Neither this repository nor the hosted web app contains, hosts, or redistributes any Fujifilm firmware, calibration data, or proprietary assets. Users obtain official `FPUPDATE.DAT` directly from [Fujifilm Support](https://www.fujifilm-x.com/global/support/download/firmware/cameras/x-hf1/), and all verification, patching, backup verification, and DNG conversion execute 100% locally on the user's own device.
+- **No warranty & assumption of risk:** `x.5` is provided **"AS IS"**, without warranty of any kind, express or implied (see [`LICENSE`](./LICENSE)). Modifying camera firmware is done entirely at your own risk, may void your manufacturer warranty, and carries risk of camera malfunction, permanent damage, or data loss. Always use a battery charged to at least 80% and keep your verified `x.5-backup-xhalf-*.zip` archive. In no event shall the authors or copyright holders be liable for any claim, damages, or other liability arising from the software or its use.
+- **Local-only privacy:** The web app performs zero uploads, uses zero cookies, analytics, or telemetry, and sends nothing over the network after loading. Firmware files, camera backups, and photos never leave your device. Optional feedback and issue links open only when explicitly clicked and include only coarse, PII-stripped diagnostics (never firmware bytes, photos, file paths, or camera serial numbers).
+
 ## License
 
-[MIT](./LICENSE)
+MIT License — Copyright (c) 2026 Daniel Suo. See [`LICENSE`](./LICENSE).

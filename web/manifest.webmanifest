@@ -1,7 +1,7 @@
 {
   "name": "x.5 — RAW for Fujifilm X half",
   "short_name": "x.5",
-  "description": "Uncompressed linear RAW capture and non-destructive Adobe DNG 1.4 for the Fujifilm X half (X-HF1), run 100% locally in your browser.",
+  "description": "Native in-camera DNG RAW for the X half — backed up, verified, and installed locally in three steps. Reversible anytime.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

@@ -21,7 +21,10 @@ import {
   pickZipSaveHandle,
   prepareSdCard,
   removeBackupStagingFolder,
+  removeEmptyRootFileIfPresent,
+  removeHdr3VerifyFolder,
   removeRootFilesCaseInsensitive,
+  resetHdr3VerifyFolder,
   safeEjectInstruction,
   scanPhotoDirectoryReadOnly,
   stemOf,
@@ -133,10 +136,13 @@ const state = {
   backupSummary: null,
   backupZipName: null,
   installCompleted: false,
+  usbSessionTainted: false,
 
   // Optional drawers — Emergency recovery & offline RAW -> DNG converter
   pendingEmergencyBuild: null,
   recoveryCardVerified: false,
+  hdr3VerifiedSources: null,
+  hdr3ReadbackPending: false,
   calibration: null,
   dngQueue: [],
   dngOutDirHandle: null,
@@ -218,11 +224,24 @@ function friendlyMessageForError(err) {
         title: "No camera selected",
         body: "Boot your X half in Service Mode with the prepared SD card, connect a USB-C data cable, click again, and choose the camera in the browser prompt.",
       };
+    case "E_USB_NO_DEVICE":
+      if (!state.webusbAvailable) {
+        return {
+          code,
+          title: "Open in Chrome or Edge to connect your camera",
+          body: "Direct USB camera connection requires Google Chrome or Microsoft Edge on macOS, Linux, ChromeOS, or Android over HTTPS.",
+        };
+      }
+      return {
+        code,
+        title: "No camera selected",
+        body: "Make sure your X half is turned on in Service Mode (or USB MODE) and connected with a USB-C data cable, then try again.",
+      };
     case "E_USB_NOT_FOUND":
     case "E_USB_UNSUPPORTED":
       return {
         code,
-        title: "Direct USB is not available in this browser",
+        title: "Open in Chrome or Edge to connect your camera",
         body: "Open this page in Google Chrome or Microsoft Edge on macOS, Linux, ChromeOS, or Android (with a USB-C data cable).",
       };
     case "E_USB_CLAIM_FAILED":
@@ -261,6 +280,7 @@ function friendlyMessageForError(err) {
         body: "Select a DSCFxxxx.RAW captured by your camera (or capture one using 'Try RAW in memory first' below) to confirm sensor output before installing.",
       };
     case "E_BACKUP_MISSING_FILE":
+    case "E_BACKUP_HASH_MISMATCH":
     case "E_BACKUP_TWOPASS_MISMATCH":
     case "E_BACKUP_COLD_INVALID":
     case "E_BACKUP_LSCIQ_INVALID":
@@ -407,6 +427,19 @@ function requireExactSdFilename(file, expectedName) {
 // =============================================================================
 // Safety gate state & minimalist 3-step UI synchronization
 // =============================================================================
+function invalidateStagedInstall({ clearBuild = true } = {}) {
+  state.sdPrepared = false;
+  state.stagedInstallReadback = null;
+  if (clearBuild) {
+    state.stagedInstallBuild = null;
+  }
+  const techWrap = $("sd-tech-wrap");
+  if (techWrap) techWrap.hidden = true;
+  const sdStatus = $("sd-prep-status");
+  if (sdStatus) sdStatus.hidden = true;
+  updateChrome();
+}
+
 function isSdStagedAndVerified() {
   return Boolean(state.stagedInstallBuild && state.stagedInstallReadback);
 }
@@ -422,7 +455,9 @@ function areAllPreUnlockGatesMet() {
 
 function isUnlockAllowed() {
   return Boolean(
-    !state.isWindows &&
+    state.webusbAvailable &&
+      !state.isWindows &&
+      !state.usbSessionTainted &&
       areAllPreUnlockGatesMet() &&
       $("chk-battery-ready").checked &&
       $("chk-risk-ack").checked,
@@ -492,6 +527,8 @@ function updateChrome() {
     el.classList.toggle("is-met", met);
     const mark = el.querySelector(".gate-mark");
     if (mark) mark.textContent = met ? "✓" : "·";
+    const sr = el.querySelector(".gate-sr");
+    if (sr) sr.textContent = met ? " — done" : " — pending";
   };
   setGateChip("gate-fw", hasFw);
   setGateChip("gate-sd", sdVerified);
@@ -503,13 +540,16 @@ function updateChrome() {
   const needRaw = hasBackup && !hasRaw;
   $("btn-restage-sd").hidden = !needRestage;
   $("btn-verify-gate-raw").hidden = !needRaw;
-  $("btn-open-trial-inline").hidden = !needRaw || state.isWindows;
+  $("btn-open-trial-inline").hidden = !needRaw || !state.webusbAvailable;
   $("missing-gate-actions").hidden = !(needRestage || needRaw);
 
   const installState = $("install-step-state");
   if (state.installCompleted) {
     installState.textContent = "Unlocked";
     installState.classList.add("is-ok");
+  } else if (areAllPreUnlockGatesMet() && state.usbSessionTainted) {
+    installState.textContent = "Power-cycle camera";
+    installState.classList.remove("is-ok");
   } else if (areAllPreUnlockGatesMet()) {
     installState.textContent = "Ready to unlock";
     installState.classList.add("is-ok");
@@ -525,22 +565,61 @@ function updateChrome() {
     installState.classList.remove("is-ok");
   }
 
+  const usbDisabled = state.isWindows || !state.webusbAvailable;
+  const usbDisabledTitle = state.isWindows
+    ? "Direct USB is unavailable on Windows — use macOS, Linux, ChromeOS, or Android."
+    : !state.webusbAvailable
+      ? "Open in Chrome or Edge to connect your camera"
+      : "";
+
   $("btn-run-install").disabled = !isUnlockAllowed();
+  if (usbDisabled) {
+    $("btn-run-install").title = usbDisabledTitle;
+  } else if (state.usbSessionTainted) {
+    $("btn-run-install").title =
+      "Power the camera off, unplug USB-C, and boot fresh before unlocking (Gate G8).";
+  } else {
+    $("btn-run-install").removeAttribute("title");
+  }
 
   // Secondary tools enablement
   $("btn-stage-restore").disabled = !hasFw;
   $("btn-stage-emergency").disabled = !hasFw;
-  $("btn-restore-calibration").disabled = !hasBackup || state.isWindows;
+  const hdr3Ready =
+    hasBackup &&
+    state.hdr3VerifiedSources &&
+    state.hdr3VerifiedSources.manifestJson === state.backupSummary.manifest_json;
+  const prepCalBtn = $("btn-prepare-calibration");
+  if (prepCalBtn) prepCalBtn.disabled = !hasBackup || !state.fsAccessAvailable;
+  const restoreCalBtn = $("btn-restore-calibration");
+  restoreCalBtn.disabled = !hdr3Ready || usbDisabled;
+  if (usbDisabled) {
+    restoreCalBtn.title = usbDisabledTitle;
+  } else {
+    restoreCalBtn.removeAttribute("title");
+  }
+  const verifyCalBtn = $("btn-verify-calibration-readback");
+  if (verifyCalBtn) {
+    verifyCalBtn.hidden = !state.hdr3ReadbackPending;
+    verifyCalBtn.disabled = !hasBackup || !state.fsAccessAvailable;
+  }
 
-  // Hard-disable every WebUSB button on Windows (SPEC.md §8.3.2)
+  // Hard-disable every WebUSB button whenever WebUSB is unavailable or on Windows (SPEC.md §8.3.2)
   for (const usbBtnId of [
     "btn-backup-run",
+    "btn-backup-retry-alt",
     "btn-trial-enable",
     "btn-trial-snap",
     "btn-trial-disable",
   ]) {
     const el = $(usbBtnId);
-    if (el) el.disabled = state.isWindows;
+    if (!el) continue;
+    el.disabled = usbDisabled;
+    if (usbDisabled) {
+      el.title = usbDisabledTitle;
+    } else {
+      el.removeAttribute("title");
+    }
   }
 
   // Platform banners
@@ -598,21 +677,8 @@ function openDrawer(name, { scroll = true, updateHash = true } = {}) {
 }
 
 function applyReadyModeConfig() {
-  const native = Boolean(SITE_CONFIG.nativeInCameraDng);
-  $("ready-mode-beta").hidden = native;
-  $("ready-mode-native").hidden = !native;
-
   const ver = SITE_CONFIG.appVersion || "v2.0.0-x.5.1";
-  $("ready-mode-tag").textContent = native ? `${ver} · Native DNG` : ver;
-
-  if (native) {
-    $("ready-figure-caption").textContent =
-      "Choose IMAGE SIZE → L+RAW (or L / M / S for JPEG-only). The live-view RAW badge confirms each shot writes a paired .JPG and calibrated Adobe DNG 1.4.";
-    $("ready-spec-optics").textContent =
-      "Factory FUJINON 10.8mm f/2.8 rectilinear distortion and lateral chromatic aberration embedded non-destructively in DNG OpcodeList3.";
-    $("ready-spec-color").textContent =
-      "Fujifilm dual-illuminant color and D50 forward matrices, live white balance and exposure EXIF, and active Film Simulation profile (AsShotProfileName) embedded non-destructively.";
-  }
+  $("ready-mode-tag").textContent = `${ver} · Native DNG`;
 }
 
 function updateUsbPill(connected, info) {
@@ -935,12 +1001,17 @@ async function stageHelpersAndPatchedFirmware(dirHandle, progressPrefix, { clean
     await state.worker.call("check_sd_root_clean", { entryNames });
     await prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p));
     const targetFileHandle = await getOrCreateFileAtRelPath(dirHandle, stagedFilename);
-    return state.worker.call(
-      "stage_patched_brn",
-      { file: state.fwFile, targetFileHandle },
-      (fraction, label) =>
-        setProgress(progressPrefix, true, 0.03 + 0.97 * fraction, label),
-    );
+    try {
+      return await state.worker.call(
+        "stage_patched_brn",
+        { file: state.fwFile, targetFileHandle },
+        (fraction, label) =>
+          setProgress(progressPrefix, true, 0.03 + 0.97 * fraction, label),
+      );
+    } catch (err) {
+      await removeEmptyRootFileIfPresent(dirHandle, stagedFilename);
+      throw err;
+    }
   });
 }
 
@@ -959,11 +1030,7 @@ async function handlePrepareSdClick({ cleanExisting = false } = {}) {
         ? state.pendingDirtySdHandle
         : await pickSdDirectory("readwrite");
 
-    if (cleanExisting && state.pendingDirtySdHandle) {
-      state.sdPrepared = false;
-      state.stagedInstallBuild = null;
-      state.stagedInstallReadback = null;
-    }
+    invalidateStagedInstall();
     const res = await stageHelpersAndPatchedFirmware(dirHandle, "sd", { cleanExisting });
     setProgress("sd", false);
 
@@ -1127,9 +1194,7 @@ async function handleRestageSdInStep2() {
   }
   try {
     const dirHandle = await pickSdDirectory("readwrite");
-    state.sdPrepared = false;
-    state.stagedInstallBuild = null;
-    state.stagedInstallReadback = null;
+    invalidateStagedInstall();
     const res = await stageHelpersAndPatchedFirmware(dirHandle, "install", { cleanExisting: true });
     setProgress("install", false);
     state.sdPrepared = true;
@@ -1201,6 +1266,8 @@ async function persistAndApplyCalibration(calibration) {
 function presentVerifiedBackup(summary, zipLabel, savedHint) {
   state.backupSummary = summary;
   state.backupZipName = zipLabel;
+  state.hdr3VerifiedSources = null;
+  state.hdr3ReadbackPending = false;
   state.selectedMode = "tier1";
   state.lastGate = "G4";
   state.lastGateOutcome = "pass";
@@ -1239,7 +1306,7 @@ function presentVerifiedBackup(summary, zipLabel, savedHint) {
 }
 
 async function runCameraBackupDump({ useLinux5Fallback = false } = {}) {
-  if (state.isWindows) return;
+  if (state.isWindows || !state.webusbAvailable) return;
   const connected = await ensureUsbConnected("backup-status", () => {
     $("btn-backup-retry-alt").hidden = true;
     $("btn-backup-help").hidden = false;
@@ -1247,6 +1314,8 @@ async function runCameraBackupDump({ useLinux5Fallback = false } = {}) {
   if (!connected) return;
 
   $("backup-tech-wrap").hidden = true;
+  state.usbSessionTainted = true;
+  updateChrome();
   try {
     // Capture one transient self-test `.RAW` frame on ThreadX before the read-only backup dump so
     // Gate `G3` verifies automatically when the SD card is read in step 2 (zero NAND writes, and
@@ -1297,7 +1366,7 @@ async function runCameraBackupDump({ useLinux5Fallback = false } = {}) {
       "backup-status",
       "ok",
       "Backup written to SD card — save your .zip next",
-      "Wait about 30 seconds for all files to finish saving (you can also enable Service Mode option 14 USB MODE now), then power off, unplug USB-C, insert the SD card into this computer, and click '2. Save backup .zip from SD…'.",
+      "Wait about 30 seconds for all files to finish saving (you can also enable Service Mode option 14 USB MODE now), then power off, unplug USB-C, insert the SD card into this computer, and click 'Save backup .zip from SD…'.",
       { showActions: false },
     );
     updateChrome();
@@ -1505,7 +1574,7 @@ async function handleCommitInstallOnCamera() {
       sd_readback: state.stagedInstallReadback.receipt,
       battery_percent: state.constants.min_install_battery_percent,
       sd_free_headroom_bytes: state.constants.min_install_sd_headroom_bytes,
-      fresh_boot_confirmed: true,
+      fresh_boot_confirmed: !state.usbSessionTainted,
     });
     if (!decision.approved || !decision.poll_request) {
       state.lastGate = decision.failed_gate || "G6";
@@ -1559,6 +1628,8 @@ async function handleCleanupSdAfterInstall() {
   if (!state.fsAccessAvailable) return;
   try {
     const dirHandle = await pickSdDirectory("readwrite");
+    invalidateStagedInstall();
+    state.hdr3VerifiedSources = null;
     await withCriticalOp(async () => {
       await removeRootFilesCaseInsensitive(dirHandle, [
         "firmware.brn",
@@ -1592,12 +1663,15 @@ async function handleCleanupSdAfterInstall() {
 // Optional Tool (a) — Try RAW in memory first (Tier-0 RAM-only trial)
 // =============================================================================
 async function runTrial({ enable, triggerCapture }) {
-  if (state.isWindows) return;
+  if (state.isWindows || !state.webusbAvailable) return;
   $("btn-trial-clean-sd").hidden = true;
   const connected = await ensureUsbConnected("trial-status", () => {
     $("btn-trial-help").hidden = false;
   });
   if (!connected) return;
+
+  state.usbSessionTainted = true;
+  updateChrome();
 
   try {
     const plan = await state.worker.call("plan_tier0_usb", { enable, triggerCapture });
@@ -1672,6 +1746,9 @@ async function handleTrialOnlySdPrep({ cleanExisting = false } = {}) {
       cleanExisting && state.pendingDirtyTrialSdHandle
         ? state.pendingDirtyTrialSdHandle
         : await pickSdDirectory("readwrite");
+    if (cleanExisting) {
+      invalidateStagedInstall();
+    }
     await withCriticalOp(() =>
       prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p), {
         removeStaleUpdateFiles: cleanExisting,
@@ -1769,6 +1846,7 @@ async function handleStageFactoryRestore() {
   try {
     state.selectedMode = "factory_restore";
     const dirHandle = await pickSdDirectory("readwrite");
+    invalidateStagedInstall();
     await withCriticalOp(async () => {
       await removeRootFilesCaseInsensitive(dirHandle, [
         "firmware.brn",
@@ -1781,11 +1859,16 @@ async function handleStageFactoryRestore() {
         dirHandle,
         state.constants.fpupdate_filename,
       );
-      await state.worker.call(
-        "stage_factory_restore",
-        { file: state.fwFile, targetFileHandle },
-        (fraction, label) => setProgress("restore", true, fraction, label),
-      );
+      try {
+        await state.worker.call(
+          "stage_factory_restore",
+          { file: state.fwFile, targetFileHandle },
+          (fraction, label) => setProgress("restore", true, fraction, label),
+        );
+      } catch (err) {
+        await removeEmptyRootFileIfPresent(dirHandle, state.constants.fpupdate_filename);
+        throw err;
+      }
     });
     setProgress("restore", false);
     state.lastGate = "G6";
@@ -1795,7 +1878,7 @@ async function handleStageFactoryRestore() {
       "restore-status",
       "ok",
       "Original Fujifilm Ver. 2.00 FPUPDATE.DAT verified on SD card",
-      `${safeEjectInstruction(state.env.os_family)} Hold PLAY (with STILL and FLASH OFF) while turning the camera on to restore factory firmware.`,
+      `${safeEjectInstruction(state.env.os_family)} Hold PLAY (with STILL and FLASH OFF) while turning the camera on to restore factory firmware. Optional: run SET UP → USER SETTING → RESET afterward to also clear menu preferences.`,
       { showActions: false },
     );
   } catch (err) {
@@ -1857,9 +1940,11 @@ async function handleStageEmergencyRecovery() {
 
   try {
     state.selectedMode = "isp_recovery";
+    let dirHandle = null;
     let targetFileHandle = null;
     if (state.fsAccessAvailable) {
-      const dirHandle = await pickSdDirectory("readwrite");
+      dirHandle = await pickSdDirectory("readwrite");
+      invalidateStagedInstall();
       await removeRootFilesCaseInsensitive(dirHandle, [
         "firmware.brn",
         "FPUPDATE.DAT",
@@ -1873,13 +1958,21 @@ async function handleStageEmergencyRecovery() {
       );
     }
 
-    const res = await withCriticalOp(() =>
-      state.worker.call(
-        "stage_recovery_brn",
-        { file: state.fwFile, targetFileHandle },
-        (fraction, label) => setProgress("recovery", true, fraction, label),
-      ),
-    );
+    let res;
+    try {
+      res = await withCriticalOp(() =>
+        state.worker.call(
+          "stage_recovery_brn",
+          { file: state.fwFile, targetFileHandle },
+          (fraction, label) => setProgress("recovery", true, fraction, label),
+        ),
+      );
+    } catch (err) {
+      if (dirHandle && targetFileHandle) {
+        await removeEmptyRootFileIfPresent(dirHandle, state.constants.recovery_brn_filename);
+      }
+      throw err;
+    }
     setProgress("recovery", false);
     state.lastErrorCode = "NONE";
 
@@ -1953,8 +2046,20 @@ async function handleVerifyEmergencyFile(file) {
   }
 }
 
-async function handleRestoreCalibration() {
-  if (state.isWindows) return;
+async function collectHdr3SdEntries(dirHandle, manifestJson, isReadback) {
+  const expected = await state.worker.call("expected_hdr3_restore_files", { manifestJson });
+  const prefix = isReadback ? expected.verify_rel_dir : "X5_BACKUP/VFS";
+  const entries = [];
+  for (const item of expected.files) {
+    const file = await getOptionalFileAtRelPath(dirHandle, `${prefix}/${item.rel_path}`);
+    if (file) {
+      entries.push({ vfsPath: item.vfs_path, file });
+    }
+  }
+  return { expected, entries };
+}
+
+async function handlePrepareCalibrationOnSd() {
   if (!state.backupSummary?.manifest_json) {
     showCallout(
       "recovery-status",
@@ -1965,13 +2070,84 @@ async function handleRestoreCalibration() {
     );
     return;
   }
+  if (!state.fsAccessAvailable) return;
+  try {
+    state.selectedMode = "isp_recovery";
+    const manifestJson = state.backupSummary.manifest_json;
+    const dirHandle = await pickSdDirectory("readwrite");
+    const entryNames = await listRootEntryNames(dirHandle);
+    await state.worker.call("check_sd_root_clean", { entryNames });
+    const { entries } = await collectHdr3SdEntries(dirHandle, manifestJson, false);
+    const verified = await state.worker.call(
+      "hash_and_verify_hdr3_files",
+      { manifestJson, entries, isReadback: false },
+      (fraction, label) => setProgress("recovery", true, fraction, label),
+    );
+    await withCriticalOp(async () => {
+      await resetHdr3VerifyFolder(dirHandle);
+      await prepareSdCard(dirHandle, (a, p) => state.worker.call(a, p));
+    });
+    setProgress("recovery", false);
+    state.hdr3VerifiedSources = {
+      manifestJson,
+      manifestSha256: verified.manifest_sha256,
+      observed: verified.observed,
+    };
+    state.hdr3ReadbackPending = false;
+    state.lastErrorCode = "NONE";
+    showCallout(
+      "recovery-status",
+      "ok",
+      `${verified.verified_files} calibration files verified on SD card`,
+      `${safeEjectInstruction(state.env.os_family)} Insert the card into your camera, boot in Service Mode, connect USB-C, and click 'Restore factory calibration'.`,
+      { showActions: false },
+    );
+    updateChrome();
+  } catch (err) {
+    setProgress("recovery", false);
+    if (isUserPickerCancel(err)) return;
+    state.hdr3VerifiedSources = null;
+    const friendly = recordError(err);
+    showCallout("recovery-status", "err", friendly.title, friendly.body, { showActions: true });
+    updateChrome();
+  }
+}
+
+async function handleRestoreCalibration() {
+  if (state.isWindows || !state.webusbAvailable) return;
+  if (!state.backupSummary?.manifest_json) {
+    showCallout(
+      "recovery-status",
+      "warn",
+      "Load your Step 2 backup .zip first",
+      "Use 'Load existing .zip' in Step 2, then return here.",
+      { showActions: false },
+    );
+    return;
+  }
+  if (
+    !state.hdr3VerifiedSources ||
+    state.hdr3VerifiedSources.manifestJson !== state.backupSummary.manifest_json
+  ) {
+    showCallout(
+      "recovery-status",
+      "warn",
+      "Verify calibration files on your SD card first",
+      "Click 'Verify calibration on SD…' so x.5 checks every X5_BACKUP/VFS file by SHA-256 before copying to the camera.",
+      { showActions: false },
+    );
+    return;
+  }
   const connected = await ensureUsbConnected("recovery-status");
   if (!connected) return;
 
+  state.usbSessionTainted = true;
+  updateChrome();
   try {
     state.selectedMode = "isp_recovery";
     const plan = await state.worker.call("plan_hdr3_restore_usb", {
       manifestJson: state.backupSummary.manifest_json,
+      observedSdSources: state.hdr3VerifiedSources.observed,
     });
     await withCriticalOp(async () => {
       await state.usb.executePlan(plan, ({ fraction, stage }) =>
@@ -1979,18 +2155,55 @@ async function handleRestoreCalibration() {
       );
     });
     setProgress("recovery", false);
+    state.hdr3ReadbackPending = true;
     state.lastErrorCode = "NONE";
     showCallout(
       "recovery-status",
-      "ok",
-      "Factory calibration files restored",
-      "Power the camera off and back on, then take a test photo.",
+      "warn",
+      "Calibration copied — verify read-back from SD card",
+      "Power the camera off, unplug USB-C, insert the SD card into this computer, and click 'Verify restored calibration…' to confirm every file matched byte-for-byte.",
       { showActions: false },
     );
+    updateChrome();
   } catch (err) {
     setProgress("recovery", false);
     const friendly = recordError(err);
     showCallout("recovery-status", "err", friendly.title, friendly.body, { showActions: true });
+    updateChrome();
+  }
+}
+
+async function handleVerifyCalibrationReadback() {
+  if (!state.backupSummary?.manifest_json || !state.fsAccessAvailable) return;
+  try {
+    state.selectedMode = "isp_recovery";
+    const manifestJson = state.backupSummary.manifest_json;
+    const dirHandle = await pickSdDirectory("readwrite");
+    const { entries } = await collectHdr3SdEntries(dirHandle, manifestJson, true);
+    const verified = await state.worker.call(
+      "hash_and_verify_hdr3_files",
+      { manifestJson, entries, isReadback: true },
+      (fraction, label) => setProgress("recovery", true, fraction, label),
+    );
+    await removeHdr3VerifyFolder(dirHandle);
+    setProgress("recovery", false);
+    state.hdr3ReadbackPending = false;
+    state.hdr3VerifiedSources = null;
+    state.lastErrorCode = "NONE";
+    showCallout(
+      "recovery-status",
+      "ok",
+      `${verified.verified_files} factory calibration files restored and verified`,
+      `Every restored file matched your backup manifest byte-for-byte. Remove EnableTest.txt before normal shooting. ${safeEjectInstruction(state.env.os_family)}`,
+      { showActions: false },
+    );
+    updateChrome();
+  } catch (err) {
+    setProgress("recovery", false);
+    if (isUserPickerCancel(err)) return;
+    const friendly = recordError(err);
+    showCallout("recovery-status", "err", friendly.title, friendly.body, { showActions: true });
+    updateChrome();
   }
 }
 
@@ -2541,7 +2754,7 @@ function bindUiEvents() {
   }
 
   // Direct drawer openers (Step 3, Step 2 inline G3 helper, Windows & Safari/Firefox banners)
-  $("btn-ready-open-convert").addEventListener("click", () => openDrawer("convert"));
+  $("btn-ready-open-convert")?.addEventListener("click", () => openDrawer("convert"));
   $("btn-ready-open-restore").addEventListener("click", () => openDrawer("restore"));
   $("btn-windows-dng").addEventListener("click", () => openDrawer("convert"));
   $("btn-banner-dng").addEventListener("click", () => openDrawer("convert"));
@@ -2701,7 +2914,11 @@ function bindUiEvents() {
   $("input-emergency-readback").addEventListener("change", (e) => {
     handleVerifyEmergencyFile(e.target.files?.[0]);
   });
+  $("btn-prepare-calibration")?.addEventListener("click", () => handlePrepareCalibrationOnSd());
   $("btn-restore-calibration").addEventListener("click", () => handleRestoreCalibration());
+  $("btn-verify-calibration-readback")?.addEventListener("click", () =>
+    handleVerifyCalibrationReadback(),
+  );
 
   // Future directions -> Feedback modal (general-feedback)
   $("btn-future-suggest").addEventListener("click", () => openHelpDialog("general-feedback"));
@@ -2874,7 +3091,13 @@ async function boot() {
     state.usb = new CameraUsbController({
       usbSpec: init.constants.usb,
       parseGDbg: (bytes) => state.worker.call("parse_g_dbg", { bytes }),
-      onStateChange: (connected, info) => updateUsbPill(connected, info),
+      onStateChange: (connected, info) => {
+        if (!connected) {
+          state.usbSessionTainted = false;
+        }
+        updateUsbPill(connected, info);
+        updateChrome();
+      },
     });
 
     await detectEnvironment();

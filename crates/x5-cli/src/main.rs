@@ -16,7 +16,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand, ValueEnum};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use x5_core::constants::*;
 use x5_core::diagnostics::*;
 use x5_core::dng::{DngOptions, Raw2DngInputs, convert_raw_to_dng};
@@ -24,7 +24,7 @@ use x5_core::error::{DiagnosticErrorCode, X5Error};
 use x5_core::firmware::*;
 use x5_core::installer::*;
 use x5_core::registry::*;
-use x5_core::usb::{CommandSession, PollPolicy, UsbCameraMode};
+use x5_core::usb::{PollPolicy, UsbCameraMode};
 
 use crate::usb_rusb::{RusbTransport, platform_permission_hint, scan_cameras};
 
@@ -143,9 +143,12 @@ enum Commands {
         /// Apply optional `V0` ASCII sub-version digit bump `'6' -> '7'` at `fw+0x08fe46c0` (`2.00` -> `2.01`).
         #[arg(long)]
         bump_subversion: bool,
-        /// Tier-2 staging format: `path2b` (`FPUPDATE.DAT` `.brn`, recommended) or `path2a` (`X5_DRAM.BIN`).
+        /// Tier-2 staging format: `path2b` (`FPUPDATE.DAT` `.brn`, recommended) or `path2a` (expert-only `X5_DRAM.BIN`, requires `--unsafe-expert-rsvfww`).
         #[arg(long, value_enum, default_value_t = CliInstallMode::Path2b)]
         mode: CliInstallMode,
+        /// Explicit opt-in required to unlock deprecated expert-only `--mode path2a` (`rsvfww` direct raw-NAND write; standard installs always use `path2b`).
+        #[arg(long, hide = true)]
+        unsafe_expert_rsvfww: bool,
         /// Output machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -178,9 +181,12 @@ enum Commands {
         /// Expect optional `V0` ASCII sub-version digit bump `'6' -> '7'` at `fw+0x08fe46c0`.
         #[arg(long)]
         bump_subversion: bool,
-        /// Tier-2 execution path: `path2b` (default volatile RAM stub -> stock `CardUpdate`) or `path2a` (`rsvfww`).
+        /// Tier-2 execution path: `path2b` (default volatile RAM stub -> stock `CardUpdate`) or `path2a` (expert-only `rsvfww`, requires `--unsafe-expert-rsvfww`).
         #[arg(long, value_enum, default_value_t = CliInstallMode::Path2b)]
         mode: CliInstallMode,
+        /// Explicit opt-in required to unlock deprecated expert-only `--mode path2a` (`rsvfww` direct raw-NAND write; zeroes RSV `fw1.checksum1/2` and lacks `CardUpdate` transactional checksum protection).
+        #[arg(long, hide = true)]
+        unsafe_expert_rsvfww: bool,
         /// Uncached DRAM scratch VA for Path 2A immediate `rsvfwr` read-back dump.
         #[arg(long, value_parser = parse_u32_auto, default_value = "0x46000000")]
         scratch_va: u32,
@@ -203,12 +209,18 @@ enum Commands {
         /// Stage truncated unsigned `165,794,154`-B stock `firmware.brn` (Path R2 ISP recovery) instead of signed `FPUPDATE.DAT`.
         #[arg(long)]
         recovery_brn: bool,
-        /// Keep `<sd>/EnableTest.txt` and `<sd>/firmware.brn` instead of removing them per §5.4.
+        /// Keep `<sd>/EnableTest.txt` on Path R1 instead of removing it (`firmware.brn` is always removed on R1, and `EnableTest.txt`/`FPUPDATE.DAT` are always cleared on `--recovery-brn`).
         #[arg(long)]
         keep_service_files: bool,
-        /// Restore per-camera `HDR3` calibration files over `2aad:6500` from `D:\X5_BACKUP\VFS\` using `backup-manifest.json`.
+        /// Step 1 of Path R3 (§5.5): SHA-256 verify `<sd>/X5_BACKUP/VFS/**` against `backup-manifest.json` and prepare clean `X5_BACKUP/VFS_VERIFY/` before ejecting the SD card into the camera.
+        #[arg(long, value_name = "MANIFEST_JSON")]
+        prepare_hdr3: Option<PathBuf>,
+        /// Step 2 of Path R3 (§5.5): restore per-camera `HDR3` calibration files over `2aad:6500` (`LONG_IO`) and read back into `D:\X5_BACKUP\VFS_VERIFY\` (requires prior `--prepare-hdr3` or `--sd`).
         #[arg(long, value_name = "MANIFEST_JSON")]
         restore_hdr3: Option<PathBuf>,
+        /// Step 3 of Path R3 (§5.5): SHA-256 verify post-copy `<sd>/X5_BACKUP/VFS_VERIFY/**` read-back files against `backup-manifest.json` after re-inserting the SD card.
+        #[arg(long, value_name = "MANIFEST_JSON")]
+        verify_hdr3_readback: Option<PathBuf>,
         /// Output machine-readable JSON.
         #[arg(long)]
         json: bool,
@@ -421,6 +433,7 @@ fn run(cli: Cli) -> Result<()> {
             profile,
             bump_subversion,
             mode,
+            unsafe_expert_rsvfww,
             json,
         } => cmd_stage(
             &sd,
@@ -428,6 +441,7 @@ fn run(cli: Cli) -> Result<()> {
             sentinel_only,
             &profile.into_profile(bump_subversion),
             mode.into(),
+            unsafe_expert_rsvfww,
             json,
         ),
         Commands::Install {
@@ -440,6 +454,7 @@ fn run(cli: Cli) -> Result<()> {
             profile,
             bump_subversion,
             mode,
+            unsafe_expert_rsvfww,
             scratch_va,
             verify_path2a,
             json,
@@ -452,6 +467,7 @@ fn run(cli: Cli) -> Result<()> {
             confirm_fresh_boot,
             profile: profile.into_profile(bump_subversion),
             mode: mode.into(),
+            unsafe_expert_rsvfww,
             scratch_va,
             verify_path2a,
             json,
@@ -461,16 +477,20 @@ fn run(cli: Cli) -> Result<()> {
             firmware,
             recovery_brn,
             keep_service_files,
+            prepare_hdr3,
             restore_hdr3,
+            verify_hdr3_readback,
             json,
-        } => cmd_revert_stage(
-            sd.as_deref(),
-            firmware.as_deref(),
+        } => cmd_revert_stage(RevertStageArgs {
+            sd,
+            firmware,
             recovery_brn,
-            !keep_service_files,
-            restore_hdr3.as_deref(),
+            remove_sentinel: !keep_service_files,
+            prepare_hdr3,
+            restore_hdr3,
+            verify_hdr3_readback,
             json,
-        ),
+        }),
         Commands::Raw2dng {
             inputs,
             lsc,
@@ -991,14 +1011,30 @@ fn cmd_backup(args: BackupArgs) -> Result<()> {
     Ok(())
 }
 
+fn ensure_path2a_expert_opt_in(mode: InstallMode, unsafe_expert_rsvfww: bool) -> Result<()> {
+    if mode == InstallMode::Path2a && !unsafe_expert_rsvfww {
+        bail!(
+            "--mode path2a issues a direct non-transactional `rsvfww` raw-NAND write (which zeroes \
+             NAND RSV `fw1.checksum1/2`) and is deprecated for all standard installs; use the \
+             default `--mode path2b` (stock transactional CardUpdate), or pass \
+             `--unsafe-expert-rsvfww` if you are deliberately testing the expert-only path"
+        );
+    }
+    Ok(())
+}
+
 fn cmd_stage(
     sd_root: &Path,
     firmware: Option<&Path>,
     sentinel_only: bool,
     profile: &PatchProfile,
     mode: InstallMode,
+    unsafe_expert_rsvfww: bool,
     json: bool,
 ) -> Result<()> {
+    if !sentinel_only {
+        ensure_path2a_expert_opt_in(mode, unsafe_expert_rsvfww)?;
+    }
     ensure_dir_exists(sd_root, "SD card root")?;
     ensure_no_stale_recovery_brn(sd_root)?;
     let sentinel_path = write_and_verify_sentinel(sd_root)?;
@@ -1112,6 +1148,7 @@ struct InstallArgs {
     confirm_fresh_boot: bool,
     profile: PatchProfile,
     mode: InstallMode,
+    unsafe_expert_rsvfww: bool,
     scratch_va: u32,
     verify_path2a: Option<PathBuf>,
     json: bool,
@@ -1127,10 +1164,12 @@ fn cmd_install(args: InstallArgs) -> Result<()> {
         confirm_fresh_boot,
         ref profile,
         mode,
+        unsafe_expert_rsvfww,
         scratch_va,
         ref verify_path2a,
         json,
     } = args;
+    ensure_path2a_expert_opt_in(mode, unsafe_expert_rsvfww)?;
     let (firmware_path, backup_manifest_path, tier0_path, sd_root, verify_path2a) = (
         firmware.as_path(),
         backup.as_path(),
@@ -1325,42 +1364,317 @@ fn cmd_install(args: InstallArgs) -> Result<()> {
     Ok(())
 }
 
-fn cmd_revert_stage(
-    sd: Option<&Path>,
-    firmware: Option<&Path>,
+/// Sibling receipt written by `x.5 revert-stage --prepare-hdr3 <MANIFEST> --sd <SD_ROOT>` recording
+/// verified physical SD `X5_BACKUP/VFS/**` digests right before the card is ejected into the camera.
+const HDR3_SD_VERIFIED_RECEIPT_FILENAME: &str = "hdr3-sd-verified.json";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Hdr3SdVerifiedReceipt {
+    manifest_sha256: String,
+    camera_fingerprint: String,
+    observed: Vec<Hdr3FileDigest>,
+}
+
+struct RevertStageArgs {
+    sd: Option<PathBuf>,
+    firmware: Option<PathBuf>,
     recovery_brn: bool,
     remove_sentinel: bool,
-    restore_hdr3: Option<&Path>,
+    prepare_hdr3: Option<PathBuf>,
+    restore_hdr3: Option<PathBuf>,
+    verify_hdr3_readback: Option<PathBuf>,
     json: bool,
-) -> Result<()> {
-    if let Some(manifest_path) = restore_hdr3 {
-        let text = fs::read_to_string(manifest_path)
-            .with_context(|| format!("failed to read {}", manifest_path.display()))?;
-        let manifest = BackupManifest::from_json_verified(&text)?;
-        let cmds = plan_hdr3_restore_commands(&manifest)?;
+}
+
+fn hdr3_receipt_path(manifest_path: &Path) -> PathBuf {
+    manifest_path.with_file_name(HDR3_SD_VERIFIED_RECEIPT_FILENAME)
+}
+
+fn load_verified_manifest(manifest_path: &Path) -> Result<BackupManifest> {
+    let text = fs::read_to_string(manifest_path)
+        .with_context(|| format!("failed to read {}", manifest_path.display()))?;
+    Ok(BackupManifest::from_json_verified(&text)?)
+}
+
+/// Hash every expected `HDR3` calibration file on `sd_root` under either `X5_BACKUP/VFS/**`
+/// (`is_readback == false`) or `X5_BACKUP/VFS_VERIFY/**` (`is_readback == true`), leaving missing
+/// entries absent so [`verify_hdr3_restore_sources`] / [`verify_hdr3_restore_readback`] fail closed
+/// with [`X5Error::BackupHashMismatch`].
+fn hash_sd_hdr3_files(
+    sd_root: &Path,
+    manifest: &BackupManifest,
+    is_readback: bool,
+) -> Result<Vec<Hdr3FileDigest>> {
+    let expected = expected_hdr3_restore_files(manifest)?;
+    let prefix = if is_readback {
+        HDR3_RESTORE_VERIFY_REL_DIR
+    } else {
+        "X5_BACKUP/VFS"
+    };
+    let mut observed = Vec::with_capacity(expected.len());
+    for rec in &expected {
+        let path = sd_root.join(prefix).join(&rec.rel_path);
+        if path.is_file() {
+            let file =
+                File::open(&path).with_context(|| format!("failed to open {}", path.display()))?;
+            let (size, sha256) = hash_reader(BufReader::new(file))?;
+            observed.push(Hdr3FileDigest {
+                vfs_path: rec.vfs_path.clone(),
+                size,
+                sha256: hex_encode_32(&sha256),
+            });
+        }
+    }
+    Ok(observed)
+}
+
+/// Clear any stale `X5_BACKUP/VFS_VERIFY/` tree on `sd_root` and recreate clean parent directories
+/// so camera-side `copy <vfs> D:\X5_BACKUP\VFS_VERIFY\...` read-back cannot inherit stale files.
+fn reset_sd_hdr3_verify_dir(sd_root: &Path) -> Result<()> {
+    let verify_root = sd_root.join(HDR3_RESTORE_VERIFY_REL_DIR);
+    if verify_root.exists() {
+        fs::remove_dir_all(&verify_root)
+            .with_context(|| format!("failed to clear {}", verify_root.display()))?;
+    }
+    for sub in ["A/RO_RES/IQ", "B/USER_RES"] {
+        let p = verify_root.join(sub);
+        fs::create_dir_all(&p).with_context(|| format!("failed to create {}", p.display()))?;
+    }
+    Ok(())
+}
+
+/// Remove matching filenames from `sd_root` using ASCII case-insensitive matching so FAT32/exFAT
+/// and case-sensitive filesystems never leave stale `FIRMWARE.BRN`, `enabletest.txt`, etc. behind.
+fn remove_sd_root_files_case_insensitive(
+    sd_root: &Path,
+    targets: &[&str],
+    exclude_exact: Option<&str>,
+) -> Result<Vec<String>> {
+    let mut removed = Vec::new();
+    for entry in fs::read_dir(sd_root)
+        .with_context(|| format!("failed to inspect SD card root {}", sd_root.display()))?
+    {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name_str) = name.to_str() else {
+            continue;
+        };
+        if exclude_exact == Some(name_str) {
+            continue;
+        }
+        if targets.iter().any(|t| name_str.eq_ignore_ascii_case(t)) {
+            let p = entry.path();
+            if p.is_file() || p.is_symlink() {
+                fs::remove_file(&p).with_context(|| format!("failed to remove {}", p.display()))?;
+                removed.push(name_str.to_string());
+            }
+        }
+    }
+    removed.sort();
+    Ok(removed)
+}
+
+/// Enforce [`x5_core::installer::check_sd_root_clean`] against every directory entry in `sd_root`.
+fn ensure_sd_root_clean_for_recovery(sd_root: &Path) -> Result<()> {
+    let mut names = Vec::new();
+    for entry in fs::read_dir(sd_root)
+        .with_context(|| format!("failed to inspect SD card root {}", sd_root.display()))?
+    {
+        let entry = entry?;
+        if let Some(s) = entry.file_name().to_str() {
+            names.push(s.to_string());
+        }
+    }
+    check_sd_root_clean(&names)?;
+    Ok(())
+}
+
+fn cmd_revert_stage(args: RevertStageArgs) -> Result<()> {
+    let RevertStageArgs {
+        sd,
+        firmware,
+        recovery_brn,
+        remove_sentinel,
+        prepare_hdr3,
+        restore_hdr3,
+        verify_hdr3_readback,
+        json,
+    } = args;
+    let sd = sd.as_deref();
+    let firmware = firmware.as_deref();
+
+    let hdr3_flags = [
+        prepare_hdr3.is_some(),
+        restore_hdr3.is_some(),
+        verify_hdr3_readback.is_some(),
+    ]
+    .into_iter()
+    .filter(|b| *b)
+    .count();
+    if hdr3_flags > 1 {
+        bail!(
+            "pass only one of --prepare-hdr3, --restore-hdr3, or --verify-hdr3-readback per invocation"
+        );
+    }
+
+    if let Some(manifest_path) = prepare_hdr3.as_deref() {
+        let sd_root =
+            sd.ok_or_else(|| anyhow!("--sd <SD_ROOT> is required with --prepare-hdr3"))?;
+        ensure_dir_exists(sd_root, "SD card root")?;
+        ensure_no_stale_recovery_brn(sd_root)?;
+        let manifest = load_verified_manifest(manifest_path)?;
+        let observed = hash_sd_hdr3_files(sd_root, &manifest, false)?;
+        let verified_count = verify_hdr3_restore_sources(&manifest, &observed)?;
+        reset_sd_hdr3_verify_dir(sd_root)?;
+        let _ = write_and_verify_sentinel(sd_root)?;
+        let receipt_path = hdr3_receipt_path(manifest_path);
+        let receipt = Hdr3SdVerifiedReceipt {
+            manifest_sha256: manifest.manifest_sha256.clone(),
+            camera_fingerprint: manifest.camera_fingerprint.clone(),
+            observed,
+        };
+        atomic_write_bytes(
+            &receipt_path,
+            serde_json::to_string_pretty(&receipt)?.as_bytes(),
+        )?;
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "mode": "prepare_hdr3",
+                    "hdr3_source_files_verified": verified_count,
+                    "camera_fingerprint": manifest.camera_fingerprint,
+                    "receipt_path": receipt_path,
+                })
+            );
+        } else {
+            println!(
+                "OK: Verified {verified_count} per-camera HDR3 calibration source files on {} (SHA-256 + size, camera={}).",
+                sd_root.display(),
+                manifest.short_fingerprint()
+            );
+            println!(
+                "  Next: safely eject SD card, insert into camera, enter USB calibration mode (2aad:6500), and run:\n  \
+                 x.5 revert-stage --restore-hdr3 {}",
+                manifest_path.display()
+            );
+        }
+        return Ok(());
+    }
+
+    if let Some(manifest_path) = restore_hdr3.as_deref() {
+        let manifest = load_verified_manifest(manifest_path)?;
+        let observed = if let Some(sd_root) = sd {
+            ensure_dir_exists(sd_root, "SD card root")?;
+            ensure_no_stale_recovery_brn(sd_root)?;
+            let obs = hash_sd_hdr3_files(sd_root, &manifest, false)?;
+            let _ = verify_hdr3_restore_sources(&manifest, &obs)?;
+            reset_sd_hdr3_verify_dir(sd_root)?;
+            obs
+        } else {
+            let receipt_path = hdr3_receipt_path(manifest_path);
+            let receipt_text = fs::read_to_string(&receipt_path).map_err(|_| {
+                X5Error::BackupMissingFile {
+                    path: format!(
+                        "{} (run `x.5 revert-stage --prepare-hdr3 {} --sd <SD_ROOT>` or pass `--sd <SD_ROOT>` to SHA-256 verify X5_BACKUP/VFS/** before sending any NAND copy)",
+                        receipt_path.display(),
+                        manifest_path.display()
+                    ),
+                }
+            })?;
+            let receipt: Hdr3SdVerifiedReceipt =
+                serde_json::from_str(&receipt_text).with_context(|| {
+                    format!(
+                        "invalid HDR3 SD pre-verification receipt {}",
+                        receipt_path.display()
+                    )
+                })?;
+            if receipt.manifest_sha256 != manifest.manifest_sha256
+                || receipt.camera_fingerprint != manifest.camera_fingerprint
+            {
+                return Err(X5Error::BackupHashMismatch {
+                    path: receipt_path.display().to_string(),
+                    expected: format!(
+                        "manifest={} camera={}",
+                        manifest.manifest_sha256, manifest.camera_fingerprint
+                    ),
+                    actual: format!(
+                        "manifest={} camera={} (re-run --prepare-hdr3)",
+                        receipt.manifest_sha256, receipt.camera_fingerprint
+                    ),
+                }
+                .into());
+            }
+            let _ = verify_hdr3_restore_sources(&manifest, &receipt.observed)?;
+            receipt.observed
+        };
         let mut usb = RusbTransport::open_apitest()?;
-        let mut session = CommandSession::open_apitest(&mut usb)?;
-        for cmd in &cmds {
-            session.exec_threadx(cmd, PollPolicy::DEFAULT)?;
+        let receipt = execute_hdr3_restore(&mut usb, &manifest, &observed, PollPolicy::LONG_IO)?;
+        if json {
+            println!(
+                "{}",
+                serde_json::json!({
+                    "mode": "restore_hdr3",
+                    "hdr3_restored_files": receipt.restored_files,
+                    "hdr3_readback_staged_files": receipt.readback_dumped_files,
+                    "readback_dir": HDR3_RESTORE_VERIFY_REL_DIR,
+                    "readback_verified": false,
+                    "camera_fingerprint": receipt.camera_fingerprint,
+                })
+            );
+        } else {
+            println!(
+                "OK: Copied {} per-camera HDR3 calibration files to NAND and staged {} read-back copies in D:\\X5_BACKUP\\VFS_VERIFY\\ (camera={}).",
+                receipt.restored_files,
+                receipt.readback_dumped_files,
+                manifest.short_fingerprint()
+            );
+            println!(
+                "  REQUIRED: power camera OFF, mount the SD card on this computer, and confirm bit-exact read-back:\n  \
+                 x.5 revert-stage --verify-hdr3-readback {} --sd <SD_ROOT>",
+                manifest_path.display()
+            );
+        }
+        if firmware.is_none() {
+            return Ok(());
+        }
+    }
+
+    if let Some(manifest_path) = verify_hdr3_readback.as_deref() {
+        let sd_root =
+            sd.ok_or_else(|| anyhow!("--sd <SD_ROOT> is required with --verify-hdr3-readback"))?;
+        ensure_dir_exists(sd_root, "SD card root")?;
+        let manifest = load_verified_manifest(manifest_path)?;
+        let observed = hash_sd_hdr3_files(sd_root, &manifest, true)?;
+        let verified_count = verify_hdr3_restore_readback(&manifest, &observed)?;
+        let verify_root = sd_root.join(HDR3_RESTORE_VERIFY_REL_DIR);
+        if verify_root.exists() {
+            let _ = fs::remove_dir_all(&verify_root);
+        }
+        let receipt_path = hdr3_receipt_path(manifest_path);
+        if receipt_path.exists() {
+            let _ = fs::remove_file(&receipt_path);
         }
         if json {
             println!(
                 "{}",
                 serde_json::json!({
-                    "hdr3_restored_files": cmds.len(),
+                    "mode": "verify_hdr3_readback",
+                    "hdr3_readback_verified_files": verified_count,
+                    "readback_verified": true,
                     "camera_fingerprint": manifest.camera_fingerprint,
                 })
             );
         } else {
             println!(
-                "OK: Restored {} per-camera HDR3 calibration files from D:\\X5_BACKUP\\VFS\\ (camera={}).",
-                cmds.len(),
+                "OK: Verified {verified_count} restored per-camera HDR3 calibration files bit-for-bit against backup-manifest.json (camera={}).",
                 manifest.short_fingerprint()
             );
+            println!(
+                "  Remove EnableTest.txt from the SD card (or format the card in-camera once you have copied X5_BACKUP off) before normal shooting."
+            );
         }
-        if sd.is_none() {
-            return Ok(());
-        }
+        return Ok(());
     }
 
     let sd_root = sd.ok_or_else(|| anyhow!("--sd <SD_ROOT> is required"))?;
@@ -1368,6 +1682,21 @@ fn cmd_revert_stage(
     ensure_dir_exists(sd_root, "SD card root")?;
 
     if recovery_brn {
+        // Match Web Path R2: refuse a stale `firmware.brn` first, clear any prior
+        // `EnableTest.txt`, `FPUPDATE.DAT`, and Path 2A scratch files case-insensitively,
+        // and confirm `check_sd_root_clean` passes before staging `firmware.brn`.
+        ensure_no_stale_recovery_brn(sd_root)?;
+        let removed = remove_sd_root_files_case_insensitive(
+            sd_root,
+            &[
+                ENABLE_TEST_FILENAME,
+                FPUPDATE_FILENAME,
+                PATH2A_DRAM_FILENAME,
+                PATH2A_VERIFY_FILENAME,
+            ],
+            None,
+        )?;
+        ensure_sd_root_clean_for_recovery(sd_root)?;
         let target = sd_root.join(RECOVERY_BRN_FILENAME);
         let rec = stage_recovery_brn_verified(fw_path, &target)?;
         if json {
@@ -1379,6 +1708,7 @@ fn cmd_revert_stage(
                     "size": rec.output_size,
                     "sha256": hex_encode_32(&rec.output_brn_sha256),
                     "sum_u32": rec.output_sum_u32,
+                    "removed_service_files": removed,
                 })
             );
         } else {
@@ -1388,24 +1718,38 @@ fn cmd_revert_stage(
                 rec.output_size,
                 hex_encode_32(&rec.output_brn_sha256)
             );
+            if !removed.is_empty() {
+                println!("  Removed service files: {}.", removed.join(", "));
+            }
             println!(
-                "  Insert this <= 32 GiB MBR/FAT32 SD card with a charged battery and switch POWER ON for automatic Stage-1 ISP recovery (§5.5)."
+                "  Insert this <= 32 GiB MBR/FAT32 SD card with a charged battery and switch POWER ON for automatic Stage-1 ISP recovery (§5.5).\n  \
+                 After recovery, delete firmware.brn from the card immediately before any normal boot."
             );
         }
     } else {
+        // Remove any non-canonical case variant of `FPUPDATE.DAT` (e.g. `fpupdate.dat`) before
+        // writing the canonical stock signed `FPUPDATE.DAT`.
+        let _ = remove_sd_root_files_case_insensitive(
+            sd_root,
+            &[FPUPDATE_FILENAME],
+            Some(FPUPDATE_FILENAME),
+        )?;
         let target = sd_root.join(FPUPDATE_FILENAME);
         stage_stock_fpupdate_verified(fw_path, &target)?;
-        let mut removed = Vec::new();
-        if remove_sentinel {
-            for fname in [ENABLE_TEST_FILENAME, RECOVERY_BRN_FILENAME] {
-                let p = sd_root.join(fname);
-                if p.exists() {
-                    fs::remove_file(&p)
-                        .with_context(|| format!("failed to remove {}", p.display()))?;
-                    removed.push(fname);
-                }
-            }
-        }
+        // Unconditionally remove any `firmware.brn` (case-insensitive) on Path R1 regardless of
+        // `--keep-service-files`, so a leftover Stage-1 ISP auto-burn image can never hijack the
+        // `[PLAY] + POWER ON` stock signed `FPUPDATE.DAT` revert.
+        let targets: &[&str] = if remove_sentinel {
+            &[
+                ENABLE_TEST_FILENAME,
+                RECOVERY_BRN_FILENAME,
+                PATH2A_DRAM_FILENAME,
+                PATH2A_VERIFY_FILENAME,
+            ]
+        } else {
+            &[RECOVERY_BRN_FILENAME]
+        };
+        let removed = remove_sd_root_files_case_insensitive(sd_root, targets, None)?;
         if json {
             println!(
                 "{}",
@@ -1426,7 +1770,8 @@ fn cmd_revert_stage(
                 println!("  Removed service files: {}.", removed.join(", "));
             }
             println!(
-                "  Set STILL/MOVIE = STILL and FLASH = OFF (battery >= 80%), hold [PLAY] while powering on, and confirm the stock update prompt (§5.4)."
+                "  Set STILL/MOVIE = STILL and FLASH = OFF (battery >= 80%), hold [PLAY] while powering on, and confirm the stock update prompt (§5.4).\n  \
+                 Optional: run SET UP -> USER SETTING -> RESET afterward if you also want factory-default menu settings."
             );
         }
     }
@@ -2509,5 +2854,48 @@ map auto_home 0 0 1048576 - /System/Volumes/Data/home
         assert_eq!(parse_df_pk_available_kib(dash_cap).unwrap(), 1_048_576);
         assert!(parse_df_pk_available_kib("Filesystem\n").is_err());
         assert!(parse_df_pk_available_kib("Filesystem\nbad line\n").is_err());
+    }
+
+    #[test]
+    fn path2a_requires_explicit_unsafe_expert_rsvfww_flag() {
+        assert!(ensure_path2a_expert_opt_in(InstallMode::Path2b, false).is_ok());
+        let err = ensure_path2a_expert_opt_in(InstallMode::Path2a, false).unwrap_err();
+        assert!(err.to_string().contains("--unsafe-expert-rsvfww"));
+        assert!(ensure_path2a_expert_opt_in(InstallMode::Path2a, true).is_ok());
+    }
+
+    #[test]
+    fn sd_root_case_insensitive_cleanup_and_clean_check() {
+        let dir = std::env::temp_dir().join(format!(
+            "x5_cli_sd_cleanup_{}_{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("enabletest.TXT"), b"1\n").unwrap();
+        fs::write(dir.join("fpupdate.dat"), b"old").unwrap();
+        fs::write(dir.join("FIRMWARE.BRN"), b"stale").unwrap();
+        fs::write(dir.join("keep.txt"), b"ok").unwrap();
+
+        assert!(ensure_sd_root_clean_for_recovery(&dir).is_err());
+        let removed_r1_keep =
+            remove_sd_root_files_case_insensitive(&dir, &[RECOVERY_BRN_FILENAME], None).unwrap();
+        assert_eq!(removed_r1_keep, vec!["FIRMWARE.BRN"]);
+        assert!(dir.join("enabletest.TXT").exists());
+        assert!(ensure_sd_root_clean_for_recovery(&dir).is_err());
+
+        let removed_r2 = remove_sd_root_files_case_insensitive(
+            &dir,
+            &[ENABLE_TEST_FILENAME, FPUPDATE_FILENAME],
+            None,
+        )
+        .unwrap();
+        assert_eq!(removed_r2, vec!["enabletest.TXT", "fpupdate.dat"]);
+        assert!(ensure_sd_root_clean_for_recovery(&dir).is_ok());
+        assert!(dir.join("keep.txt").exists());
+        let _ = fs::remove_dir_all(&dir);
     }
 }

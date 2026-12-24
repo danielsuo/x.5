@@ -10,7 +10,7 @@
     <meta name="theme-color" content="#faf9f7" />
     <meta
       name="description"
-      content="Uncompressed linear RAW capture and non-destructive Adobe DNG 1.4 for the Fujifilm X half (X-HF1), run 100% locally in your browser."
+      content="Native in-camera DNG RAW for the X half — backed up, verified, and installed locally in three steps. Reversible anytime."
     />
     <meta name="referrer" content="no-referrer" />
     <title>x.5 — RAW for Fujifilm X half</title>
@@ -57,8 +57,8 @@
       <section class="hero" aria-label="Overview">
         <h1>RAW for Fujifilm X&nbsp;half</h1>
         <p class="hero-lead">
-          Uncompressed linear RAW capture and non-destructive Adobe DNG&nbsp;1.4 — backed up,
-          verified, and installed locally in three steps. Reversible anytime.
+          Native in-camera DNG RAW for the X&nbsp;half — backed up, verified, and installed locally
+          in three steps. Reversible anytime.
         </p>
         <p class="hero-meta">
           <span id="hero-supported-fw">X half Ver. 2.00</span> · Chrome or Edge on macOS, Linux,
@@ -132,10 +132,10 @@
           ChromeOS, or Android to install.
         </p>
         <div class="callout-actions">
-          <button id="btn-banner-dng" class="btn btn-sm btn-primary" type="button">
-            Convert RAW to DNG
+          <button id="btn-banner-copy-link" class="btn btn-sm btn-primary" type="button">
+            Copy link
           </button>
-          <button id="btn-banner-copy-link" class="btn btn-sm" type="button">Copy link</button>
+          <button id="btn-banner-dng" class="btn btn-sm" type="button">Convert RAW to DNG</button>
           <a
             id="link-banner-cli"
             class="link-btn"
@@ -237,6 +237,8 @@
                 id="input-fw-file"
                 class="sr-only"
                 type="file"
+                tabindex="-1"
+                aria-hidden="true"
                 accept=".dat,.DAT,application/octet-stream"
               />
             </div>
@@ -246,7 +248,7 @@
                 <span id="fw-progress-label">Verifying firmware…</span>
                 <span id="fw-progress-pct">0%</span>
               </div>
-              <progress id="fw-progress-bar" class="meter" value="0" max="1000"></progress>
+              <progress id="fw-progress-bar" class="meter" value="0" max="1000" aria-labelledby="fw-progress-label"></progress>
             </div>
 
             <div id="fw-result-ok" class="callout callout-ok" role="status" hidden>
@@ -329,6 +331,8 @@
                 id="input-staged-readback"
                 class="sr-only"
                 type="file"
+                tabindex="-1"
+                aria-hidden="true"
                 accept=".dat,.DAT,application/octet-stream"
               />
             </div>
@@ -338,7 +342,7 @@
                 <span id="sd-progress-label">Preparing SD card…</span>
                 <span id="sd-progress-pct">0%</span>
               </div>
-              <progress id="sd-progress-bar" class="meter" value="0" max="1000"></progress>
+              <progress id="sd-progress-bar" class="meter" value="0" max="1000" aria-labelledby="sd-progress-label"></progress>
             </div>
 
             <div id="sd-prep-status" class="callout" role="status" hidden>
@@ -626,10 +630,10 @@
 
             <div class="btn-row">
               <button id="btn-backup-run" class="btn btn-primary" type="button">
-                1. Connect &amp; back up
+                Connect &amp; back up
               </button>
               <button id="btn-backup-verify-sd" class="btn" type="button">
-                2. Save backup .zip from SD…
+                Save backup .zip from SD…
               </button>
               <button id="btn-backup-load-zip" class="link-btn" type="button">
                 Load existing .zip
@@ -638,6 +642,8 @@
                 id="input-backup-zip"
                 class="sr-only"
                 type="file"
+                tabindex="-1"
+                aria-hidden="true"
                 accept=".zip,application/zip"
               />
             </div>
@@ -647,7 +653,7 @@
                 <span id="backup-progress-label">Reading camera backup…</span>
                 <span id="backup-progress-pct">0%</span>
               </div>
-              <progress id="backup-progress-bar" class="meter" value="0" max="1000"></progress>
+              <progress id="backup-progress-bar" class="meter" value="0" max="1000" aria-labelledby="backup-progress-label"></progress>
             </div>
 
             <div id="backup-status" class="callout" role="status" hidden>
@@ -679,18 +685,22 @@
               <li id="gate-fw" class="gate-chip">
                 <span class="gate-mark" aria-hidden="true">·</span>
                 <span>Firmware</span>
+                <span class="sr-only gate-sr"> — pending</span>
               </li>
               <li id="gate-sd" class="gate-chip">
                 <span class="gate-mark" aria-hidden="true">·</span>
                 <span>SD verified</span>
+                <span class="sr-only gate-sr"> — pending</span>
               </li>
               <li id="gate-backup" class="gate-chip">
                 <span class="gate-mark" aria-hidden="true">·</span>
                 <span>Backup .zip</span>
+                <span class="sr-only gate-sr"> — pending</span>
               </li>
               <li id="gate-raw" class="gate-chip">
                 <span class="gate-mark" aria-hidden="true">·</span>
                 <span>Sensor check</span>
+                <span class="sr-only gate-sr"> — pending</span>
               </li>
             </ul>
 
@@ -708,6 +718,8 @@
                 id="input-gate-raw"
                 class="sr-only"
                 type="file"
+                tabindex="-1"
+                aria-hidden="true"
                 accept=".raw,.RAW,application/octet-stream"
               />
             </div>
@@ -721,7 +733,7 @@
               </li>
               <li>
                 <span>
-                  With the verified SD card (<strong>1 GB+ free</strong>) and battery at
+                  With the verified SD card (<strong>2 GB+ free</strong>) and battery at
                   <strong>80%+</strong>, power the camera <strong>on normally</strong> — without
                   opening <code>FIRMWARE</code> yet — and connect USB-C.
                 </span>
@@ -735,12 +747,40 @@
               </li>
             </ol>
 
+            <details class="tech-details">
+              <summary>How to find option 14 (USB MODE)?</summary>
+              <ul class="troubleshoot-list">
+                <li>
+                  On the Service Mode (<code>CALIBRATION</code>) screen, use the rear touchscreen or
+                  on-screen arrows/dial to scroll down to item <strong>14 · USB MODE</strong> and
+                  select it to toggle it on.
+                </li>
+                <li>
+                  This keeps the camera's USB service port reachable on a normal boot so x.5 can
+                  apply the one-time unlock before you open <code>FIRMWARE</code>.
+                </li>
+                <li>
+                  After the update finishes, re-enter Service Mode once and select
+                  <strong>14 (USB MODE)</strong> again to restore its factory default.
+                </li>
+              </ul>
+            </details>
+
+            <div class="callout callout-warn">
+              <p class="callout-title">Do not power off during the update</p>
+              <p>
+                Once you confirm <strong>FIRMWARE</strong> on the camera, leave it untouched for
+                ~90 seconds to 2 minutes — do not flip the power switch, open the battery door, or
+                remove the SD card until it finishes.
+              </p>
+            </div>
+
             <label class="check-row">
               <input id="chk-battery-ready" type="checkbox" />
               <span>
                 <strong>Battery 80%+ &amp; backup saved:</strong> My
                 <code>x.5-backup-xhalf-*.zip</code> is saved, the camera was just freshly powered on
-                normally (without opening <code>FIRMWARE</code>) with the verified SD card, 1 GB+
+                normally (without opening <code>FIRMWARE</code>) with the verified SD card, 2 GB+
                 free, and at least 80% battery, and I will keep power uninterrupted during the
                 update.
               </span>
@@ -759,16 +799,19 @@
 
             <div class="btn-row">
               <button id="btn-run-install" class="btn btn-primary" type="button" disabled>
-                3. Unlock camera
+                Unlock camera
               </button>
             </div>
+            <p class="subtle-note">
+              Reversible anytime — Restore factory firmware needs no USB cable.
+            </p>
 
             <div id="install-progress" class="progress-block" hidden>
               <div class="progress-meta">
                 <span id="install-progress-label">Unlocking camera…</span>
                 <span id="install-progress-pct">0%</span>
               </div>
-              <progress id="install-progress-bar" class="meter" value="0" max="1000"></progress>
+              <progress id="install-progress-bar" class="meter" value="0" max="1000" aria-labelledby="install-progress-label"></progress>
             </div>
 
             <div id="install-final-status" class="callout" role="status" hidden>
@@ -832,7 +875,7 @@
           <div class="sheet-section">
             <div class="section-head">
               <h2 id="heading-ready">Shooting with x.5</h2>
-              <span id="ready-mode-tag" class="section-state">v2.0.0-x.5.1</span>
+              <span id="ready-mode-tag" class="section-state">v2.0.0-x.5.1 · Native DNG</span>
             </div>
 
             <!-- Minimalist paired diagram: X half shooting UI + non-destructive DNG 1.4 stack -->
@@ -1022,55 +1065,13 @@
                 </text>
               </svg>
               <figcaption id="ready-figure-caption" class="diagram-caption">
-                Current beta saves paired <code>.JPG</code> + <code>.RAW</code> for one-click
-                offline <code>.DNG</code> export; in-camera <code>IMAGE SIZE → L+RAW / L / S</code>,
-                the live-view <code>RAW</code> badge, and direct <code>.DNG</code> writing arrive in
-                the next update.
+                Choose <code>IMAGE SIZE → L+RAW</code> (or <code>L</code> / <code>M</code> /
+                <code>S</code> for JPEG-only). The live-view <code>RAW</code> badge confirms each
+                shot writes a paired <code>.JPG</code> and calibrated Adobe DNG 1.4.
               </figcaption>
             </figure>
 
-            <!-- Active workflow for v2.0.0-x.5.1 (Patch P1: paired .RAW + 1-click offline DNG) -->
-            <div id="ready-mode-beta">
-              <ol class="steps-compact">
-                <li>
-                  <span>
-                    <strong>Shoot normally:</strong> Every still photo saves your Fujifilm
-                    <code>DSCFxxxx.JPG</code> alongside an untouched 12-bit
-                    <code>DSCFxxxx.RAW</code> (~2–3 seconds per shot; Long Exposure NR also saves a
-                    paired <code>.DAK</code> dark frame).
-                  </span>
-                </li>
-                <li>
-                  <span>
-                    <strong>Export Adobe DNG 1.4 offline:</strong> Drop your <code>.RAW</code> (and
-                    matching <code>.JPG</code>) files into the converter below — your camera's
-                    factory lens calibration from Step 2 is applied automatically.
-                  </span>
-                </li>
-                <li>
-                  <span>
-                    <strong>Edit non-destructively:</strong> Open in Lightroom, Camera Raw, Capture
-                    One, Apple Photos, or Darktable.
-                  </span>
-                </li>
-              </ol>
-
-              <div class="btn-row">
-                <button id="btn-ready-open-convert" class="btn btn-primary" type="button">
-                  Open RAW → DNG converter
-                </button>
-              </div>
-
-              <p class="subtle-note" id="ready-upcoming-note">
-                <strong>Next firmware update:</strong> Toggle
-                <code>IMAGE SIZE → L+RAW / L / S</code> directly in your camera menu (with a
-                live-view <code>RAW</code> badge when active) to save calibrated
-                <code>DSCFxxxx.DNG</code> files straight to the SD card — no conversion step needed.
-              </p>
-            </div>
-
-            <!-- Active workflow once `SITE_CONFIG.nativeInCameraDng` is flipped true -->
-            <div id="ready-mode-native" hidden>
+            <div id="ready-mode-native">
               <ol class="steps-compact">
                 <li>
                   <span>
@@ -1106,36 +1107,60 @@
               <div class="spec-row">
                 <dt>Untouched pixels</dt>
                 <dd>
-                  Linear 12-bit Bayer sensor data in uncompressed 16-bit Adobe DNG 1.4 — zero
-                  baked-in denoising or sharpening, with paired <code>.DAK</code> dark-frame cleanup
-                  on long exposures.
+                  Full-resolution uncompressed 12-bit sensor data with no baked-in noise reduction
+                  or sharpening.
                 </dd>
               </div>
               <div class="spec-row">
                 <dt>Lens shading</dt>
                 <dd>
-                  Factory <code>80×60×4</code> vignetting and color-shading map scaled to your shot's
-                  live aperture (<code>f/2.8</code>–<code>f/11</code>), embedded as a reversible DNG
-                  <code>GainMap</code> (<code>OpcodeList2</code>).
+                  Factory vignetting and corner-color correction, matched to the aperture you shot
+                  at.
                 </dd>
               </div>
               <div class="spec-row">
                 <dt>Lens optics</dt>
                 <dd id="ready-spec-optics">
-                  Reversible <code>LENIQ.BIN</code> rectilinear distortion metadata
-                  (<code>OpcodeList3</code> when loaded from your backup), with lateral chromatic
-                  aberration tags joining in native <code>.DNG</code>.
+                  Reversible factory distortion and color-fringing correction for the 10.8mm f/2.8
+                  lens.
                 </dd>
               </div>
               <div class="spec-row">
                 <dt>Color &amp; recipe</dt>
                 <dd id="ready-spec-color">
-                  Calibrated dual-illuminant (StdA / D65) color matrices plus shutter, ISO, white
-                  balance, and lens EXIF from paired <code>.JPG</code> files; active Film Simulation
-                  and recipe profile metadata join in native <code>.DNG</code>.
+                  Calibrated Fujifilm color, live white balance, exposure details, and your active
+                  Film Simulation name.
                 </dd>
               </div>
             </dl>
+            <details class="tech-details">
+              <summary>Technical details</summary>
+              <ul class="troubleshoot-list">
+                <li>
+                  <strong>Format:</strong> Uncompressed 16-bit-container Adobe DNG 1.4.0.0
+                  (<code>4864×3648</code> linear 12-bit Bayer, MSB-aligned, factory
+                  <code>BlackLevel</code> 3200 / <code>WhiteLevel</code> 65520); optional paired
+                  <code>.DAK</code> dark-frame subtraction in the offline converter.
+                </li>
+                <li>
+                  <strong>Shading:</strong> Factory <code>80×60×4</code> lens-shading map
+                  (<code>BOOTLIQ:LSCIQ1.BIN</code> in-camera, or per-camera <code>LSCIQ.BIN</code>
+                  in the offline converter) scaled across <code>f/2.8</code>–<code>f/11</code> in
+                  <code>OpcodeList2</code> (<code>GainMap</code>).
+                </li>
+                <li>
+                  <strong>Optics:</strong> Factory FUJINON 10.8mm f/2.8 rectilinear distortion and
+                  lateral chromatic aberration in <code>OpcodeList3</code>
+                  (<code>WarpRectilinear</code>). Lightroom, Camera Raw, Darktable, and RawTherapee
+                  apply both shading and distortion; Apple Preview/Photos applies shading only.
+                </li>
+                <li>
+                  <strong>Color &amp; metadata:</strong> Dual-illuminant (StdA / D65) color matrices
+                  and D50 forward matrices, live <code>AsShotNeutral</code>, shutter/ISO/lens EXIF,
+                  and active Film Simulation via <code>AsShotProfileName</code> (all 13 profiles).
+                </li>
+              </ul>
+            </details>
             <p class="subtle-note">
               Want to return to stock? Use
               <button id="btn-ready-open-restore" class="link-btn" type="button">
@@ -1172,8 +1197,10 @@
             <div class="drawer-body">
               <p class="section-copy">
                 Turns on paired <code>.JPG</code> + <code>.RAW</code> capture in temporary memory
-                only — zero flash changes. Insert a prepared SD card, boot in Service Mode, connect
-                USB-C, and turn it on; powering the camera off restores stock behavior immediately.
+                only — zero flash changes. Trial <code>.RAW</code> files use the offline converter
+                below, whereas the permanent install writes ready-to-edit <code>.DNG</code> files
+                directly in-camera. Insert a prepared SD card, boot in Service Mode, connect USB-C,
+                and turn it on; powering the camera off restores stock behavior immediately.
               </p>
               <div class="btn-row">
                 <button id="btn-trial-enable" class="btn btn-primary btn-sm" type="button">
@@ -1193,6 +1220,8 @@
                   id="input-trial-raw"
                   class="sr-only"
                   type="file"
+                  tabindex="-1"
+                  aria-hidden="true"
                   accept=".raw,.RAW,application/octet-stream"
                 />
               </div>
@@ -1202,7 +1231,7 @@
                   <span id="trial-progress-label">Talking to camera…</span>
                   <span id="trial-progress-pct">0%</span>
                 </div>
-                <progress id="trial-progress-bar" class="meter" value="0" max="1000"></progress>
+                <progress id="trial-progress-bar" class="meter" value="0" max="1000" aria-labelledby="trial-progress-label"></progress>
               </div>
 
               <div id="trial-status" class="callout" role="status" hidden>
@@ -1250,6 +1279,8 @@
                   id="input-cal-file"
                   class="sr-only"
                   type="file"
+                  tabindex="-1"
+                  aria-hidden="true"
                   accept=".zip,.bin,.BIN,application/zip,application/octet-stream"
                 />
               </div>
@@ -1271,6 +1302,8 @@
                   id="input-raw-files"
                   class="sr-only"
                   type="file"
+                  tabindex="-1"
+                  aria-hidden="true"
                   multiple
                   accept=".raw,.RAW,.jpg,.JPG,.jpeg,.JPEG,.dak,.DAK"
                 />
@@ -1308,7 +1341,7 @@
                   <span id="dng-progress-label">Converting…</span>
                   <span id="dng-progress-pct">0%</span>
                 </div>
-                <progress id="dng-progress-bar" class="meter" value="0" max="1000"></progress>
+                <progress id="dng-progress-bar" class="meter" value="0" max="1000" aria-labelledby="dng-progress-label"></progress>
               </div>
 
               <div id="dng-status" class="callout" role="status" hidden>
@@ -1360,6 +1393,8 @@
                   id="input-restore-readback"
                   class="sr-only"
                   type="file"
+                  tabindex="-1"
+                  aria-hidden="true"
                   accept=".dat,.DAT,application/octet-stream"
                 />
               </div>
@@ -1369,7 +1404,7 @@
                   <span id="restore-progress-label">Copying original firmware…</span>
                   <span id="restore-progress-pct">0%</span>
                 </div>
-                <progress id="restore-progress-bar" class="meter" value="0" max="1000"></progress>
+                <progress id="restore-progress-bar" class="meter" value="0" max="1000" aria-labelledby="restore-progress-label"></progress>
               </div>
 
               <div id="restore-status" class="callout" role="status" hidden>
@@ -1392,7 +1427,9 @@
                 <li>
                   <span>
                     Hold <strong>PLAY</strong> while powering on and confirm Fujifilm's standard
-                    firmware update (~2 minutes), then delete <code>FPUPDATE.DAT</code>.
+                    firmware update (~2 minutes), then delete <code>FPUPDATE.DAT</code>. Optional:
+                    run <strong>SET UP → USER SETTING → RESET</strong> afterward if you also want
+                    factory-default menu settings.
                   </span>
                 </li>
               </ol>
@@ -1428,13 +1465,26 @@
                 <button id="btn-verify-emergency-file" class="btn btn-sm" type="button" hidden>
                   Verify firmware.brn on SD…
                 </button>
+                <button id="btn-prepare-calibration" class="btn btn-sm" type="button" disabled>
+                  Verify calibration on SD…
+                </button>
                 <button id="btn-restore-calibration" class="link-btn" type="button" disabled>
-                  Restore calibration from backup
+                  Restore factory calibration
+                </button>
+                <button
+                  id="btn-verify-calibration-readback"
+                  class="btn btn-sm btn-primary"
+                  type="button"
+                  hidden
+                >
+                  Verify restored calibration…
                 </button>
                 <input
                   id="input-emergency-readback"
                   class="sr-only"
                   type="file"
+                  tabindex="-1"
+                  aria-hidden="true"
                   accept=".brn,.BRN,application/octet-stream"
                 />
               </div>
@@ -1444,7 +1494,7 @@
                   <span id="recovery-progress-label">Writing recovery card…</span>
                   <span id="recovery-progress-pct">0%</span>
                 </div>
-                <progress id="recovery-progress-bar" class="meter" value="0" max="1000"></progress>
+                <progress id="recovery-progress-bar" class="meter" value="0" max="1000" aria-labelledby="recovery-progress-label"></progress>
               </div>
 
               <div id="recovery-status" class="callout" role="status" hidden>
@@ -1478,7 +1528,7 @@
           </li>
           <li><span>DNG-only capture mode</span></li>
           <li><span>Film Camera Mode RAW negatives</span></li>
-          <li><span>Snap Focus distance presets (Ricoh GR–style zero-hunt street focus)</span></li>
+          <li><span>Snap Focus distance presets (Ricoh GR–style)</span></li>
           <li><span>Custom dial &amp; frame-advance lever remapping</span></li>
           <li><span>Custom Kelvin WB &amp; live-view HUD overlays</span></li>
           <li><span>On-camera Wi-Fi <code>.DNG</code> transfer</span></li>

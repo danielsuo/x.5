@@ -554,4 +554,88 @@ fn cli_real_firmware_end_to_end_when_env_set() {
     );
     assert!(!sd.join("EnableTest.txt").exists());
     assert!(!sd.join("firmware.brn").exists());
+
+    //    `--mode path2a` is refused without `--unsafe-expert-rsvfww`.
+    let blocked_2a = x5_bin()
+        .args(["stage", "--mode", "path2a", "--sd"])
+        .arg(&sd)
+        .arg("--firmware")
+        .arg(&fw_path)
+        .output()
+        .unwrap();
+    assert!(!blocked_2a.status.success());
+    assert!(String::from_utf8_lossy(&blocked_2a.stderr).contains("--unsafe-expert-rsvfww"));
+
+    //    Path R1 with `--keep-service-files` keeps `EnableTest.txt` but STILL removes `FIRMWARE.BRN`
+    //    case-insensitively.
+    fs::write(sd.join("EnableTest.txt"), b"1\n").unwrap();
+    fs::write(sd.join("FIRMWARE.BRN"), b"stale").unwrap();
+    let rev_keep = x5_bin()
+        .args(["revert-stage", "--keep-service-files", "--sd"])
+        .arg(&sd)
+        .arg("--firmware")
+        .arg(&fw_path)
+        .output()
+        .unwrap();
+    assert!(rev_keep.status.success());
+    assert!(sd.join("EnableTest.txt").exists());
+    assert!(!sd.join("FIRMWARE.BRN").exists());
+
+    //    Path R2 `--recovery-brn` clears `enabletest.txt` + `FPUPDATE.DAT` case-insensitively,
+    //    stages `firmware.brn`, and refuses a second run while `firmware.brn` is already present.
+    fs::remove_file(sd.join("EnableTest.txt")).unwrap();
+    fs::write(sd.join("enabletest.TXT"), b"1\n").unwrap();
+    let rev_r2 = x5_bin()
+        .args(["revert-stage", "--recovery-brn", "--sd"])
+        .arg(&sd)
+        .arg("--firmware")
+        .arg(&fw_path)
+        .output()
+        .unwrap();
+    assert!(rev_r2.status.success());
+    assert!(!sd.join("enabletest.TXT").exists());
+    assert!(!sd.join("FPUPDATE.DAT").exists());
+    assert_eq!(
+        fs::metadata(sd.join("firmware.brn")).unwrap().len(),
+        BRN_SIZE
+    );
+    let rev_r2_dirty = x5_bin()
+        .args(["revert-stage", "--recovery-brn", "--sd"])
+        .arg(&sd)
+        .arg("--firmware")
+        .arg(&fw_path)
+        .output()
+        .unwrap();
+    assert!(!rev_r2_dirty.status.success());
+    fs::remove_file(sd.join("firmware.brn")).unwrap();
+
+    //    Path R3 `--restore-hdr3` refuses to run without prior `--prepare-hdr3` SD verification,
+    //    and `--prepare-hdr3` + `--verify-hdr3-readback` verify SHA-256 fail-closed.
+    let unprep_r3 = x5_bin()
+        .args(["revert-stage", "--restore-hdr3"])
+        .arg(&manifest_path)
+        .output()
+        .unwrap();
+    assert!(!unprep_r3.status.success());
+    assert!(String::from_utf8_lossy(&unprep_r3.stderr).contains("--prepare-hdr3"));
+    let prep_r3 = x5_bin()
+        .args(["revert-stage", "--prepare-hdr3"])
+        .arg(&manifest_path)
+        .arg("--sd")
+        .arg(&sd)
+        .output()
+        .unwrap();
+    assert!(
+        prep_r3.status.success(),
+        "prepare-hdr3 failed: {}",
+        String::from_utf8_lossy(&prep_r3.stderr)
+    );
+    let bad_rb_r3 = x5_bin()
+        .args(["revert-stage", "--verify-hdr3-readback"])
+        .arg(&manifest_path)
+        .arg("--sd")
+        .arg(&sd)
+        .output()
+        .unwrap();
+    assert!(!bad_rb_r3.status.success());
 }

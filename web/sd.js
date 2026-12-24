@@ -136,6 +136,51 @@ export async function removeBackupStagingFolder(rootHandle) {
 }
 
 /**
+ * Remove a newly created empty/partial 0-byte root file stub left behind when `getFileHandle(...,
+ * { create: true })` succeeded but streaming staging subsequently threw or aborted.
+ */
+export async function removeEmptyRootFileIfPresent(rootHandle, fileName) {
+  try {
+    const handle = await rootHandle.getFileHandle(fileName, { create: false });
+    const file = await handle.getFile();
+    if (file.size === 0) {
+      await rootHandle.removeEntry(fileName);
+    }
+  } catch {
+    // Best-effort cleanup; preserve the original staging error.
+  }
+}
+
+/**
+ * Clear any stale `X5_BACKUP/VFS_VERIFY/` folder on the SD card and create clean subdirectories
+ * so Path R3 post-copy NAND read-back cannot inherit stale calibration files.
+ */
+export async function resetHdr3VerifyFolder(rootHandle) {
+  const backupDir = await rootHandle.getDirectoryHandle("X5_BACKUP", { create: true });
+  for await (const [name, handle] of backupDir.entries()) {
+    if (handle.kind === "directory" && name.toLowerCase() === "vfs_verify") {
+      await backupDir.removeEntry(name, { recursive: true });
+    }
+  }
+  await resolveSubdir(backupDir, ["VFS_VERIFY", "A", "RO_RES", "IQ"], true);
+  await resolveSubdir(backupDir, ["VFS_VERIFY", "B", "USER_RES"], true);
+}
+
+/** Remove `X5_BACKUP/VFS_VERIFY/` after successful Path R3 read-back verification. */
+export async function removeHdr3VerifyFolder(rootHandle) {
+  try {
+    const backupDir = await rootHandle.getDirectoryHandle("X5_BACKUP", { create: false });
+    for await (const [name, handle] of backupDir.entries()) {
+      if (handle.kind === "directory" && name.toLowerCase() === "vfs_verify") {
+        await backupDir.removeEntry(name, { recursive: true });
+      }
+    }
+  } catch {
+    // Best-effort cleanup.
+  }
+}
+
+/**
  * Step 1: Prepare an SD card with canonical `EnableTest.txt` (2 B) and read-only
  * `X5_BACKUP/dump_mtd.sh`, checking root cleanliness first and verifying exact G6 read-back via
  * the `x5-wasm` worker.

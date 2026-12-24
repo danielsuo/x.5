@@ -1327,10 +1327,45 @@ dialog.modal::backdrop {
     flex-direction: column;
     gap: 2px;
     padding: 8px 6px 11px 0;
+    min-height: 44px;
   }
 
   .step-title {
     font-size: 0.82rem;
+  }
+
+  .btn,
+  .btn-sm,
+  .nav-action,
+  .link-btn,
+  details.tool-drawer > summary,
+  details.tech-details > summary,
+  .check-row,
+  .check-inline,
+  .footer-links a {
+    min-height: 44px;
+  }
+
+  .nav-action,
+  .link-btn,
+  details.tech-details > summary,
+  .footer-links a {
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .diagram-figure {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .diagram-svg {
+    min-width: 520px;
+  }
+
+  .diagram-caption {
+    position: sticky;
+    left: 0;
   }
 
   .spec-row {

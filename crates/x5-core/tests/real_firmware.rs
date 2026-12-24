@@ -132,7 +132,7 @@ fn real_ver200_verification_streaming_patches_recovery_and_fif1_dng() {
     assert!(g_corner_f28 > g_corner_f11 && g_corner_f11 > 1.0);
     // Exact parity against in-camera C3b fixed-point radial aperture model across all 13 apertures
     // (13 * 4 * 60 * 80 = 249,600 IEEE-754 f32 GainMap entries, max_ulp <= 1).
-    const INV_AP_SCALE: u64 = 1_809_523_353; // round(2^52 / (256 * 9722))
+    const INV_AP_SCALE: u64 = 0x6bdb_229a; // 1_809_523_354 = round(2^52 / (256 * 9722)), exact C3b literal
     let cfa_ch = [1usize, 0, 2, 3]; // Gr, R, B, Gb for CfaPattern::Grbg
     for av in 0u32..=12 {
         let op2 = encode_opcode_list2_bootliq_lsciq1(

@@ -38,6 +38,28 @@ pub fn validate_enable_test_sentinel(bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
+/// Assert an SD card root directory listing is free of any stale `firmware.brn` or `FPUPDATE.DAT`
+/// (case-insensitive for FAT32/exFAT) before staging an install, factory-restore, or ISP-recovery
+/// image (`SPEC.md` §5.4, §5.5, §8.4; `E_SD_DIRTY_ROOT`).
+pub fn check_sd_root_clean<S: AsRef<str>>(entry_names: &[S]) -> Result<()> {
+    for entry in entry_names {
+        let name = entry.as_ref();
+        if name.eq_ignore_ascii_case(RECOVERY_BRN_FILENAME) {
+            return Err(X5Error::SdDirtyRoot(
+                "remove existing firmware.brn from the SD card root before preparing the card"
+                    .to_string(),
+            ));
+        }
+        if name.eq_ignore_ascii_case(FPUPDATE_FILENAME) {
+            return Err(X5Error::SdDirtyRoot(
+                "remove existing FPUPDATE.DAT from the SD card root before preparing the card"
+                    .to_string(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Deterministic, strictly read-only Linux MTD snapshot script staged at
 /// `D:\X5_BACKUP\dump_mtd.sh` and executed as `uid=0` `root` via
 /// `sh /media/diskd/X5_BACKUP/dump_mtd.sh` (`37` B `<= 58` B, `SPEC.md` §4.2, §8.4).
@@ -561,9 +583,10 @@ pub fn execute_tier0_trial<T: UsbTransport>(
     let mut sent = Vec::with_capacity(cmds.len());
     match config.transport {
         ControlTransportKind::ApiTest => {
+            let snap_cmd = cmd_snap();
             let mut session = CommandSession::open_apitest(transport)?;
             for cmd in &cmds {
-                let policy = if cmd.as_str() == "snap cap" {
+                let policy = if cmd.as_str() == snap_cmd.as_str() {
                     PollPolicy::LONG_IO
                 } else {
                     config.poll_policy
@@ -773,11 +796,13 @@ pub fn execute_tier1_camera_dump<T: UsbTransport>(
     let run_mtd_linux5 = linux5_run_mtd_backup_token().to_threadx_cmd();
 
     let mut session = CommandSession::open_apitest(transport)?;
+    // NAND VFS copies include 615,744-B `LSCIQ.BIN` and 104,768-B `LENIQ.BIN`; grant full
+    // `LONG_IO` (120 s) headroom so slow SD cards never false-timeout mid-copy.
     for cmd in &pass1_cmds {
-        session.exec_threadx(cmd, config.fast_poll)?;
+        session.exec_threadx(cmd, config.long_poll)?;
     }
     for cmd in &pass2_cmds {
-        session.exec_threadx(cmd, config.fast_poll)?;
+        session.exec_threadx(cmd, config.long_poll)?;
     }
 
     session.exec_threadx(&rsvhdr_cmd, config.fast_poll)?;
@@ -1513,16 +1538,58 @@ pub fn build_backup_manifest(input: &BackupVerificationInput<'_>) -> Result<Back
     Ok(manifest)
 }
 
-/// Build `cmd> copy` commands to restore every present per-camera `HDR3` file (plus standalone
-/// `COLDDATA.BIN` / `BADPIX.BIN` if present in Tier-1 backup) after an interrupted flash recovery
-/// (`SPEC.md` §5.3, §5.5).
-pub fn plan_hdr3_restore_commands(manifest: &BackupManifest) -> Result<Vec<ThreadxCmd>> {
+/// Host-relative SD card directory where [`execute_hdr3_restore`] dumps immediate post-copy NAND
+/// read-backs for byte-for-byte verification (`D:\X5_BACKUP\VFS_VERIFY\`).
+pub const HDR3_RESTORE_VERIFY_REL_DIR: &str = "X5_BACKUP/VFS_VERIFY";
+
+/// Observed size and SHA-256 of a per-camera calibration file on the SD card, used both before
+/// Path `R3` (`X5_BACKUP/VFS/**`) and after post-copy NAND read-back (`X5_BACKUP/VFS_VERIFY/**`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hdr3FileDigest {
+    pub vfs_path: String,
+    pub size: u64,
+    pub sha256: String,
+}
+
+impl Hdr3FileDigest {
+    /// Compute the canonical [`Hdr3FileDigest`] for `bytes` associated with camera `vfs_path`.
+    pub fn from_bytes(vfs_path: impl Into<String>, bytes: &[u8]) -> Self {
+        Self {
+            vfs_path: vfs_path.into(),
+            size: bytes.len() as u64,
+            sha256: hex_encode_32(&sha256_bytes(bytes)),
+        }
+    }
+}
+
+/// Receipt from [`execute_hdr3_restore`] after all verified SD-to-NAND `copy` commands and
+/// immediate NAND-to-SD read-back `copy` commands acknowledge cleanly (`SPEC.md` §5.3, §5.5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hdr3RestoreReceipt {
+    pub restored_files: usize,
+    pub readback_dumped_files: usize,
+    pub verify_sd_vfs_dir: String,
+    pub camera_fingerprint: String,
+}
+
+fn sd_vfs_restore_verify_path(rel: &str) -> String {
+    let root = r"D:\X5_BACKUP\VFS_VERIFY\";
+    let mut s = String::with_capacity(root.len() + rel.len());
+    s.push_str(root);
+    for ch in rel.chars() {
+        s.push(if ch == '/' { '\\' } else { ch });
+    }
+    s
+}
+
+/// Return the ordered list of present per-camera `HDR3` calibration records (plus standalone
+/// `COLDDATA.BIN` / `BADPIX.BIN` when present in the Tier-1 backup) covered by Path `R3` restore.
+pub fn expected_hdr3_restore_files(manifest: &BackupManifest) -> Result<Vec<BackupFileRecord>> {
     manifest.verify()?;
-    let mut cmds = Vec::new();
+    let mut files = Vec::new();
     for rec in &manifest.hdr3_files {
         if rec.present {
-            let src = sd_vfs_backup_path(1, &rec.rel_path);
-            cmds.push(cmd_copy_from_sd_backup(&src, &rec.vfs_path)?);
+            files.push(rec.clone());
         }
     }
     for rec in &manifest.extra_vfs_files {
@@ -1530,11 +1597,140 @@ pub fn plan_hdr3_restore_commands(manifest: &BackupManifest) -> Result<Vec<Threa
             && (rec.vfs_path == STANDALONE_COLDDATA_VFS_PATH
                 || rec.vfs_path == STANDALONE_BADPIX_VFS_PATH)
         {
-            let src = sd_vfs_backup_path(1, &rec.rel_path);
-            cmds.push(cmd_copy_from_sd_backup(&src, &rec.vfs_path)?);
+            files.push(rec.clone());
         }
     }
+    Ok(files)
+}
+
+fn verify_hdr3_restore_digests(
+    manifest: &BackupManifest,
+    observed: &[Hdr3FileDigest],
+    sd_rel_prefix: &str,
+) -> Result<usize> {
+    let expected = expected_hdr3_restore_files(manifest)?;
+    for rec in &expected {
+        let sd_path = format!("{sd_rel_prefix}/{}", rec.rel_path);
+        let mut matches = observed.iter().filter(|o| o.vfs_path == rec.vfs_path);
+        let Some(obs) = matches.next() else {
+            return Err(X5Error::BackupMissingFile { path: sd_path });
+        };
+        if matches.next().is_some() {
+            return Err(X5Error::BackupManifestInvalid(format!(
+                "duplicate observed calibration digest for {}",
+                rec.vfs_path
+            )));
+        }
+        let expected_hex = rec.sha256.as_deref().ok_or_else(|| {
+            X5Error::BackupManifestInvalid(format!("present file {} missing sha256", rec.vfs_path))
+        })?;
+        let expected_sha = hex_decode_32(expected_hex).ok_or_else(|| {
+            X5Error::BackupManifestInvalid(format!(
+                "present file {} has invalid sha256 hex",
+                rec.vfs_path
+            ))
+        })?;
+        let obs_lower = obs.sha256.to_ascii_lowercase();
+        let Some(actual_sha) = hex_decode_32(&obs_lower) else {
+            return Err(X5Error::BackupHashMismatch {
+                path: sd_path,
+                expected: expected_hex.to_string(),
+                actual: obs.sha256.clone(),
+            });
+        };
+        if obs.size != rec.size {
+            return Err(X5Error::BackupHashMismatch {
+                path: sd_path,
+                expected: format!("{} B ({expected_hex})", rec.size),
+                actual: format!("{} B ({obs_lower})", obs.size),
+            });
+        }
+        if actual_sha != expected_sha {
+            return Err(X5Error::BackupHashMismatch {
+                path: sd_path,
+                expected: expected_hex.to_string(),
+                actual: obs_lower,
+            });
+        }
+    }
+    Ok(expected.len())
+}
+
+/// Fail-closed pre-copy guard for Path `R3`: verify every physical `X5_BACKUP/VFS/**` calibration
+/// file on the SD card matches the sealed manifest's `{size, sha256}` before issuing any NAND `copy`.
+pub fn verify_hdr3_restore_sources(
+    manifest: &BackupManifest,
+    observed_sd_sources: &[Hdr3FileDigest],
+) -> Result<usize> {
+    verify_hdr3_restore_digests(manifest, observed_sd_sources, "X5_BACKUP/VFS")
+}
+
+/// Fail-closed post-copy verification for Path `R3`: verify every NAND file copied back to
+/// `X5_BACKUP/VFS_VERIFY/**` matches the sealed manifest's `{size, sha256}` byte-for-byte.
+pub fn verify_hdr3_restore_readback(
+    manifest: &BackupManifest,
+    observed_sd_readback: &[Hdr3FileDigest],
+) -> Result<usize> {
+    verify_hdr3_restore_digests(manifest, observed_sd_readback, HDR3_RESTORE_VERIFY_REL_DIR)
+}
+
+/// Build `cmd> copy` commands to restore every present per-camera `HDR3` file (plus standalone
+/// `COLDDATA.BIN` / `BADPIX.BIN` if present in Tier-1 backup) after an interrupted flash recovery
+/// (`SPEC.md` §5.3, §5.5).
+pub fn plan_hdr3_restore_commands(manifest: &BackupManifest) -> Result<Vec<ThreadxCmd>> {
+    let files = expected_hdr3_restore_files(manifest)?;
+    let mut cmds = Vec::with_capacity(files.len());
+    for rec in &files {
+        let src = sd_vfs_backup_path(1, &rec.rel_path);
+        cmds.push(cmd_copy_from_sd_backup(&src, &rec.vfs_path)?);
+    }
     Ok(cmds)
+}
+
+/// Build post-copy `cmd> copy` commands dumping every restored NAND `A:\RO_RES\*` / `B:\USER_RES\*`
+/// calibration file back to `D:\X5_BACKUP\VFS_VERIFY\...` for host SHA-256 read-back verification.
+pub fn plan_hdr3_restore_readback_commands(manifest: &BackupManifest) -> Result<Vec<ThreadxCmd>> {
+    let files = expected_hdr3_restore_files(manifest)?;
+    let mut cmds = Vec::with_capacity(files.len());
+    for rec in &files {
+        let dst = sd_vfs_restore_verify_path(&rec.rel_path);
+        cmds.push(cmd_copy_to_sd(&rec.vfs_path, &dst)?);
+    }
+    Ok(cmds)
+}
+
+/// Execute hardened Path `R3` per-camera `HDR3` calibration restore over `2aad:6500` (`§5.3, §5.5`):
+///
+/// 1. Enforces [`verify_hdr3_restore_sources`] on all `X5_BACKUP/VFS/**` files before opening USB.
+/// 2. Copies each verified file from `D:\X5_BACKUP\VFS\...` to NAND using `poll_policy`
+///    (callers pass [`PollPolicy::LONG_IO`], 120 s, for large files like 615,744-B `LSCIQ.BIN`).
+/// 3. Immediately copies every restored NAND file back to `D:\X5_BACKUP\VFS_VERIFY\...` under the
+///    same `poll_policy` so the host can confirm exact byte-for-byte restoration via
+///    [`verify_hdr3_restore_readback`].
+pub fn execute_hdr3_restore<T: UsbTransport>(
+    transport: &mut T,
+    manifest: &BackupManifest,
+    observed_sd_sources: &[Hdr3FileDigest],
+    poll_policy: PollPolicy,
+) -> Result<Hdr3RestoreReceipt> {
+    verify_hdr3_restore_sources(manifest, observed_sd_sources)?;
+    let restore_cmds = plan_hdr3_restore_commands(manifest)?;
+    let readback_cmds = plan_hdr3_restore_readback_commands(manifest)?;
+
+    let mut session = CommandSession::open_apitest(transport)?;
+    for cmd in &restore_cmds {
+        session.exec_threadx(cmd, poll_policy)?;
+    }
+    for cmd in &readback_cmds {
+        session.exec_threadx(cmd, poll_policy)?;
+    }
+
+    Ok(Hdr3RestoreReceipt {
+        restored_files: restore_cmds.len(),
+        readback_dumped_files: readback_cmds.len(),
+        verify_sd_vfs_dir: r"D:\X5_BACKUP\VFS_VERIFY".to_string(),
+        camera_fingerprint: manifest.camera_fingerprint.clone(),
+    })
 }
 
 // ---------------------------------------------------------------------------

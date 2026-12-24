@@ -91,6 +91,8 @@ pub struct ExifMetadata {
     pub fuji_as_shot_neutral: Option<[URational; 3]>,
     /// Fujifilm MakerNote white-balance preset (`0x1002`).
     pub fuji_white_balance: Option<u16>,
+    /// Fujifilm MakerNote Saturation / Monochrome (`ACROS` + filter) / `Sepia` tag (`0x1003`).
+    pub fuji_saturation: Option<u16>,
     /// Fujifilm MakerNote Film Mode / Simulation (`0x1401`), preserved in embedded XMP.
     pub fuji_film_mode: Option<u16>,
     /// Fujifilm MakerNote Grain Effect Roughness (`0x1047`, signed), preserved in embedded XMP.
@@ -477,6 +479,7 @@ fn parse_fuji_makernote(mn: &[u8], meta: &mut ExifMetadata) {
     for e in &entries {
         match e.tag {
             0x1002 => meta.fuji_white_balance = e.u16_first(),
+            0x1003 => meta.fuji_saturation = e.u16_first(),
             0x1047 => meta.fuji_grain_roughness = e.i32_first(),
             0x104C => meta.fuji_grain_size = e.u16_first(),
             0x1401 => meta.fuji_film_mode = e.u16_first(),

@@ -35,21 +35,23 @@ use x5_core::{
     Crc32Hasher, DUMP_MTD_SCRIPT, DiagnosticCapabilities, DiagnosticErrorCode, DiagnosticsSnapshot,
     DngOptions, Ep0InRequest, Ep0OutTransfer, Fif1Archive, FirmwareDiagStatus, FirmwareIdentifier,
     FirmwareMatch, FirmwareRegistry, FirmwareSupportReport, FirmwareVerificationReport,
-    GDbgCompletion, GDbgStatus, GateId, GateOutcome, GateReport, IssueCategory, LastGate,
-    LeniqArchive, LinuxRootBridge, LscArchive, Md5Hasher, MtdDeviceDigest, MtdReceiptAlgorithm,
-    ObservedMtdPartition, ObservedVfsFile, OsFamily, PatchProfile, PatchedBrnReceipt, PollPolicy,
-    PreflightInput, Raw2DngInputs, RecoveryBrnReceipt, SelectedMode, StagedInstallArtifact,
-    StoreZipWriter, StreamingBrnPatcher, StreamingBrnReadbackVerifier,
-    StreamingExactReadbackVerifier, StreamingFirmwareVerifier, StreamingRecoveryBrnBuilder,
-    Tier0Config, Tier0RawReceipt, Tier1DumpConfig, UsbCameraMode, UsbDeviceInfo, UsbTransport,
-    VerifiedStockFirmware, X5Error, ZipCentralEntry, build_backup_manifest,
-    build_firmware_support_issue_url, build_firmware_support_mailto_url, build_github_issue_url,
-    build_mailto_fallback_url, convert_raw_to_dng, encode_icatch_trailer, evaluate_preflight_gates,
-    execute_tier0_trial, execute_tier1_camera_dump, execute_tier2_path_2b, is_windows_platform,
+    GDbgCompletion, GDbgStatus, GateId, GateOutcome, GateReport, HDR3_RESTORE_VERIFY_REL_DIR,
+    Hdr3FileDigest, IssueCategory, LastGate, LeniqArchive, LinuxRootBridge, LscArchive, Md5Hasher,
+    MtdDeviceDigest, MtdReceiptAlgorithm, ObservedMtdPartition, ObservedVfsFile, OsFamily,
+    PatchProfile, PatchedBrnReceipt, PollPolicy, PreflightInput, Raw2DngInputs, RecoveryBrnReceipt,
+    SelectedMode, StagedInstallArtifact, StoreZipWriter, StreamingBrnPatcher,
+    StreamingBrnReadbackVerifier, StreamingExactReadbackVerifier, StreamingFirmwareVerifier,
+    StreamingRecoveryBrnBuilder, Tier0Config, Tier0RawReceipt, Tier1DumpConfig, UsbCameraMode,
+    UsbDeviceInfo, UsbTransport, VerifiedStockFirmware, X5Error, ZipCentralEntry,
+    build_backup_manifest, build_firmware_support_issue_url, build_firmware_support_mailto_url,
+    build_github_issue_url, build_mailto_fallback_url,
+    check_sd_root_clean as core_check_sd_root_clean, convert_raw_to_dng, encode_icatch_trailer,
+    evaluate_preflight_gates, execute_hdr3_restore, execute_tier0_trial, execute_tier1_camera_dump,
+    execute_tier2_path_2b, expected_hdr3_restore_files, is_windows_platform,
     locate_zip_central_directory, parse_md5sums, parse_mtd_done_sentinel, parse_raw_file,
-    parse_sha256sums, parse_zip_central_directory, plan_hdr3_restore_commands,
-    resolve_zip_entry_data_offset, validate_enable_test_sentinel, verify_dng_integrity,
-    verify_tier0_raw_capture,
+    parse_sha256sums, parse_zip_central_directory, resolve_zip_entry_data_offset,
+    validate_enable_test_sentinel, verify_dng_integrity, verify_hdr3_restore_readback,
+    verify_hdr3_restore_sources, verify_tier0_raw_capture,
 };
 
 /// Optional metadata files written into `X5_BACKUP/MTD/` by [`DUMP_MTD_SCRIPT`].
@@ -262,21 +264,7 @@ fn check_sd_root_clean_inner(entry_names_json: &str) -> Result<(), X5Error> {
     let names: Vec<String> = serde_json::from_str(entry_names_json).map_err(|e| {
         X5Error::SdDirtyRoot(format!("invalid SD root directory listing JSON: {e}"))
     })?;
-    for name in &names {
-        if name.eq_ignore_ascii_case(RECOVERY_BRN_FILENAME) {
-            return Err(X5Error::SdDirtyRoot(
-                "remove existing firmware.brn from the SD card root before preparing the card"
-                    .to_string(),
-            ));
-        }
-        if name.eq_ignore_ascii_case(FPUPDATE_FILENAME) {
-            return Err(X5Error::SdDirtyRoot(
-                "remove existing FPUPDATE.DAT from the SD card root before preparing the card"
-                    .to_string(),
-            ));
-        }
-    }
-    Ok(())
+    core_check_sd_root_clean(&names)
 }
 
 // ---------------------------------------------------------------------------
@@ -833,6 +821,8 @@ impl RecordingUsbTransport {
         } else if cmd.starts_with(r"copy A:\") || cmd.starts_with(r"copy B:\") {
             if cmd.contains(r"D:\X5_BACKUP\VFS_P2\") {
                 "Verify camera calibration copy (pass 2 of 2)".to_string()
+            } else if cmd.contains(r"D:\X5_BACKUP\VFS_VERIFY\") {
+                "Read back restored calibration to SD card".to_string()
             } else {
                 "Copy camera calibration to SD card (pass 1 of 2)".to_string()
             }
@@ -1144,27 +1134,113 @@ pub fn evaluate_and_plan_path_2b_json(request_json: &str) -> Result<String, JsEr
     }
 }
 
-/// Build the post-`firmware.brn`-recovery `HDR3` calibration restore EP0 `0xC2` packet plan from a
-/// verified, tamper-evident Tier-1 `backup-manifest.json` (`SPEC.md` §5.5).
+#[derive(Serialize)]
+struct ExpectedHdr3RestoreFileDto {
+    vfs_path: String,
+    rel_path: String,
+    size: u64,
+    sha256: String,
+}
+
+#[derive(Serialize)]
+struct ExpectedHdr3RestoreListDto {
+    manifest_sha256: String,
+    verify_rel_dir: &'static str,
+    files: Vec<ExpectedHdr3RestoreFileDto>,
+}
+
+#[derive(Serialize)]
+struct Hdr3VerifyReceiptDto {
+    manifest_sha256: String,
+    verified_files: usize,
+}
+
+/// Return the ordered list of per-camera `HDR3` calibration files (plus any standalone
+/// `COLDDATA.BIN` / `BADPIX.BIN`) required on the SD card for Path `R3` restore and post-copy
+/// `X5_BACKUP/VFS_VERIFY/**` read-back (`SPEC.md` §5.5).
 #[wasm_bindgen]
-pub fn plan_hdr3_restore_usb_json(manifest_json: &str) -> Result<String, JsError> {
+pub fn expected_hdr3_restore_files_json(manifest_json: &str) -> Result<String, JsError> {
     let manifest = BackupManifest::from_json_verified(manifest_json).map_err(js_err)?;
-    let cmds = plan_hdr3_restore_commands(&manifest).map_err(js_err)?;
-    let steps = cmds
-        .iter()
-        .map(|cmd| {
-            let tx = cmd.to_ep0_transfer();
-            transfer_to_step(
-                &tx,
-                PollPolicy::DEFAULT,
-                "Restore camera calibration file".to_string(),
-            )
-        })
-        .collect();
-    to_js_json(&UsbPlanResponse {
+    let records = expected_hdr3_restore_files(&manifest).map_err(js_err)?;
+    let mut files = Vec::with_capacity(records.len());
+    for rec in records {
+        let sha256 = rec.sha256.ok_or_else(|| {
+            js_err(X5Error::BackupManifestInvalid(format!(
+                "present file {} missing sha256",
+                rec.vfs_path
+            )))
+        })?;
+        files.push(ExpectedHdr3RestoreFileDto {
+            vfs_path: rec.vfs_path,
+            rel_path: rec.rel_path,
+            size: rec.size,
+            sha256,
+        });
+    }
+    to_js_json(&ExpectedHdr3RestoreListDto {
+        manifest_sha256: manifest.manifest_sha256,
+        verify_rel_dir: HDR3_RESTORE_VERIFY_REL_DIR,
+        files,
+    })
+}
+
+/// Fail-closed SHA-256 + byte-length check of `X5_BACKUP/VFS/**` (`is_readback == false`) or
+/// post-copy `X5_BACKUP/VFS_VERIFY/**` (`is_readback == true`) against a verified manifest.
+#[wasm_bindgen]
+pub fn verify_hdr3_restore_files_json(
+    manifest_json: &str,
+    observed_json: &str,
+    is_readback: bool,
+) -> Result<String, JsError> {
+    let manifest = BackupManifest::from_json_verified(manifest_json).map_err(js_err)?;
+    let observed: Vec<Hdr3FileDigest> = serde_json::from_str(observed_json).map_err(|e| {
+        js_err(X5Error::BackupManifestInvalid(format!(
+            "invalid observed HDR3 digest list JSON: {e}"
+        )))
+    })?;
+    let verified_files = if is_readback {
+        verify_hdr3_restore_readback(&manifest, &observed).map_err(js_err)?
+    } else {
+        verify_hdr3_restore_sources(&manifest, &observed).map_err(js_err)?
+    };
+    to_js_json(&Hdr3VerifyReceiptDto {
+        manifest_sha256: manifest.manifest_sha256,
+        verified_files,
+    })
+}
+
+/// Build the hardened post-`firmware.brn`-recovery `HDR3` calibration restore EP0 `0xC2` packet
+/// plan from a verified Tier-1 `backup-manifest.json` AND verified physical `X5_BACKUP/VFS/**` SD
+/// digests (`SPEC.md` §5.5): refuses to emit any NAND `copy` unless every SD source file matches
+/// `{size, sha256}`, schedules every copy under 120 s `PollPolicy::LONG_IO`, and appends immediate
+/// post-copy NAND-to-SD read-back copies into `D:\X5_BACKUP\VFS_VERIFY\`.
+#[wasm_bindgen]
+pub fn plan_hdr3_restore_usb_json(
+    manifest_json: &str,
+    observed_sd_sources_json: &str,
+) -> Result<String, JsError> {
+    to_js_json(
+        &plan_hdr3_restore_usb_inner(manifest_json, observed_sd_sources_json).map_err(js_err)?,
+    )
+}
+
+fn plan_hdr3_restore_usb_inner(
+    manifest_json: &str,
+    observed_sd_sources_json: &str,
+) -> Result<UsbPlanResponse, X5Error> {
+    let manifest = BackupManifest::from_json_verified(manifest_json)?;
+    let observed: Vec<Hdr3FileDigest> =
+        serde_json::from_str(observed_sd_sources_json).map_err(|e| {
+            X5Error::BackupManifestInvalid(format!("invalid observed SD source digests JSON: {e}"))
+        })?;
+    let expected = expected_hdr3_restore_files(&manifest)?;
+    let nand_bytes_written: u64 = expected.iter().map(|f| f.size).sum();
+    let mut rec = RecordingUsbTransport::new();
+    execute_hdr3_restore(&mut rec, &manifest, &observed, PollPolicy::LONG_IO)?;
+    Ok(UsbPlanResponse {
         poll_request: poll_setup_dto(),
-        steps,
-        nand_bytes_written: 0,
+        steps: rec.steps,
+        nand_bytes_written,
     })
 }
 
@@ -2844,5 +2920,42 @@ mod tests {
             8
         );
         assert_eq!(approved["steps"].as_array().unwrap().len(), 5);
+
+        // 3. Hardened Path R3 WASM wrapper rejects missing/corrupt SD digests and schedules both
+        //    restore + VFS_VERIFY read-back copies under 120 s `PollPolicy::LONG_IO`.
+        let exp_r3: serde_json::Value =
+            serde_json::from_str(&expected_hdr3_restore_files_json(manifest_json).unwrap())
+                .unwrap();
+        let exp_files = exp_r3["files"].as_array().unwrap();
+        assert_eq!(exp_files.len(), 5);
+        assert!(plan_hdr3_restore_usb_inner(manifest_json, "[]").is_err());
+        let valid_obs: Vec<serde_json::Value> = exp_files
+            .iter()
+            .map(|f| {
+                serde_json::json!({
+                    "vfs_path": f["vfs_path"],
+                    "size": f["size"],
+                    "sha256": f["sha256"],
+                })
+            })
+            .collect();
+        let valid_obs_json = serde_json::to_string(&valid_obs).unwrap();
+        let r3_plan = plan_hdr3_restore_usb_inner(manifest_json, &valid_obs_json).unwrap();
+        assert_eq!(r3_plan.steps.len(), exp_files.len() * 2);
+        assert!(r3_plan.nand_bytes_written > 0);
+        for step in &r3_plan.steps {
+            match step {
+                UsbPlanStepDto::Ep0Command {
+                    poll_interval_ms,
+                    max_polls,
+                    ..
+                } => {
+                    assert_eq!(*poll_interval_ms, PollPolicy::LONG_IO.poll_interval_ms);
+                    assert_eq!(*max_polls, PollPolicy::LONG_IO.max_polls);
+                }
+                UsbPlanStepDto::Sleep { .. } => panic!("unexpected sleep in HDR3 restore plan"),
+            }
+        }
+        assert!(verify_hdr3_restore_files_json(manifest_json, &valid_obs_json, true).is_ok());
     }
 }

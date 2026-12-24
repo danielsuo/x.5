@@ -1197,6 +1197,53 @@ fn preflight_gates_g1_through_g8_and_failure_modes_fm01_to_fm14() {
     );
     assert!(plan_hdr3_restore_commands(&tampered_manifest).is_err());
 
+    // FM-13b: Hardened Path R3 fails closed on missing/corrupt/duplicate SD sources (0 USB writes),
+    // copies + dumps post-copy `D:\X5_BACKUP\VFS_VERIFY\...` under LONG_IO, and verifies read-back.
+    let expected_hdr3 = expected_hdr3_restore_files(&manifest).unwrap();
+    let valid_digests: Vec<Hdr3FileDigest> = expected_hdr3
+        .iter()
+        .map(|r| Hdr3FileDigest {
+            vfs_path: r.vfs_path.clone(),
+            size: r.size,
+            sha256: r.sha256.clone().unwrap(),
+        })
+        .collect();
+    let mut usb_r3 = MockUsb::apitest();
+    assert!(
+        execute_hdr3_restore(
+            &mut usb_r3,
+            &manifest,
+            &valid_digests[1..],
+            PollPolicy::LONG_IO
+        )
+        .is_err()
+    );
+    assert!(usb_r3.sent_commands().is_empty());
+    let mut bad_digests = valid_digests.clone();
+    bad_digests[0].sha256 = "00".repeat(32);
+    assert!(
+        execute_hdr3_restore(&mut usb_r3, &manifest, &bad_digests, PollPolicy::LONG_IO).is_err()
+    );
+    assert!(usb_r3.sent_commands().is_empty());
+    let mut dup_digests = valid_digests.clone();
+    dup_digests.push(valid_digests[0].clone());
+    assert!(verify_hdr3_restore_sources(&manifest, &dup_digests).is_err());
+    let r3_receipt =
+        execute_hdr3_restore(&mut usb_r3, &manifest, &valid_digests, PollPolicy::LONG_IO).unwrap();
+    assert_eq!(r3_receipt.restored_files, 21);
+    assert_eq!(r3_receipt.readback_dumped_files, 21);
+    let r3_sent = usb_r3.sent_commands();
+    assert_eq!(r3_sent.len(), 42);
+    assert_eq!(
+        r3_sent[21].1,
+        r"copy A:\RO_RES\COLD.BIN D:\X5_BACKUP\VFS_VERIFY\A\RO_RES\COLD.BIN"
+    );
+    assert_eq!(
+        verify_hdr3_restore_readback(&manifest, &valid_digests).unwrap(),
+        21
+    );
+    assert!(verify_hdr3_restore_readback(&manifest, &bad_digests).is_err());
+
     // FM-14: Master header & IAB footer reject tampered magic/fields.
     assert!(verify_master_header(&[0u8; 512]).is_err());
     assert!(verify_iab_footer(&[0u8; IAB_FOOTER_SIZE]).is_err());
@@ -1773,7 +1820,7 @@ fn raw2dng_full_pipeline_cfa_dak_exif_gps_lsc_odd_width_and_tamper_checks() {
         assert_eq!(out.trailer.cfa, cfa);
         assert_eq!(out.orientation, 6);
         assert_eq!(out.white_level, 4095);
-        assert_eq!(out.black_level, [256, 256, 256, 256]);
+        assert_eq!(out.black_level, [200, 200, 200, 200]);
         assert!(out.dak_subtracted);
         assert_eq!(out.lsc_table_applied.as_deref(), Some("LSCAAN0.BIN"));
         assert!(out.exif_embedded);
@@ -1808,6 +1855,7 @@ fn raw2dng_full_pipeline_cfa_dak_exif_gps_lsc_odd_width_and_tamper_checks() {
     )
     .unwrap();
     assert_eq!(msb_out.white_level, 65_520);
+    assert_eq!(msb_out.black_level, [3_200, 3_200, 3_200, 3_200]);
 
     let full16_raw = build_synthetic_raw(16, 12, CfaPattern::Rggb, 4096, 60_003);
     let full16_out = convert_raw_to_dng(

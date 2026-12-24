@@ -4,8 +4,27 @@
 // offset checks exist in this module: every descriptor and packet comes from `crates/x5-wasm`
 // (`x5-core`), and every 1,024-byte status reply is parsed by `x5-wasm::parse_g_dbg`.
 
+const USB_TRANSFER_TIMEOUT_MS = 5000;
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function withTransferTimeout(promise, label) {
+  let timer = null;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      reject(
+        new TypedUsbError(
+          "E_USB_TIMEOUT",
+          `Camera USB ${label} timed out after 5 seconds. Check the USB-C cable, reconnect, and try again.`,
+        ),
+      );
+    }, USB_TRANSFER_TIMEOUT_MS);
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer !== null) clearTimeout(timer);
+  });
 }
 
 export class TypedUsbError extends Error {
@@ -252,15 +271,18 @@ export class CameraUsbController {
         const payload = new Uint8Array(step.packet);
         let outRes;
         try {
-          outRes = await dev.controlTransferOut(
-            {
-              requestType: step.setup.request_type,
-              recipient: step.setup.recipient,
-              request: step.setup.request,
-              value: step.setup.value,
-              index: step.setup.index,
-            },
-            payload,
+          outRes = await withTransferTimeout(
+            dev.controlTransferOut(
+              {
+                requestType: step.setup.request_type,
+                recipient: step.setup.recipient,
+                request: step.setup.request,
+                value: step.setup.value,
+                index: step.setup.index,
+              },
+              payload,
+            ),
+            "command transfer",
           );
         } catch (err) {
           throw classifyBrowserUsbError(err);
@@ -277,15 +299,18 @@ export class CameraUsbController {
         for (let poll = 0; poll < step.max_polls; poll += 1) {
           let inRes;
           try {
-            inRes = await dev.controlTransferIn(
-              {
-                requestType: pollReq.request_type,
-                recipient: pollReq.recipient,
-                request: pollReq.request,
-                value: pollReq.value,
-                index: pollReq.index,
-              },
-              pollReq.length,
+            inRes = await withTransferTimeout(
+              dev.controlTransferIn(
+                {
+                  requestType: pollReq.request_type,
+                  recipient: pollReq.recipient,
+                  request: pollReq.request,
+                  value: pollReq.value,
+                  index: pollReq.index,
+                },
+                pollReq.length,
+              ),
+              "status read",
             );
           } catch (err) {
             throw classifyBrowserUsbError(err);

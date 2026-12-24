@@ -24,6 +24,7 @@ import initWasm, {
   encode_icatch_trailer_bytes,
   ep0_poll_request_json,
   evaluate_and_plan_path_2b_json,
+  expected_hdr3_restore_files_json,
   firmware_registry_json,
   inspect_cold_bin_fif1_json,
   inspect_fif1_archive_json,
@@ -44,6 +45,7 @@ import initWasm, {
   validate_enable_test_bytes,
   verify_backup_manifest_json,
   verify_dng_against_raw_json,
+  verify_hdr3_restore_files_json,
   verify_tier0_raw_json,
 } from "./pkg/x5_wasm.js";
 
@@ -1192,8 +1194,46 @@ async function dispatch(id, action, payload = {}) {
     case "evaluate_and_plan_path_2b":
       return JSON.parse(evaluate_and_plan_path_2b_json(JSON.stringify(payload)));
 
+    case "expected_hdr3_restore_files":
+      return JSON.parse(expected_hdr3_restore_files_json(String(payload.manifestJson || "")));
+
+    case "hash_and_verify_hdr3_files": {
+      const c = await ensureReady();
+      const manifestJson = String(payload.manifestJson || "");
+      const entries = Array.isArray(payload.entries) ? payload.entries : [];
+      const isReadback = Boolean(payload.isReadback);
+      const observed = [];
+      for (let i = 0; i < entries.length; i += 1) {
+        const item = entries[i];
+        if (!item || !item.file) continue;
+        emitProgress(
+          id,
+          entries.length > 0 ? i / entries.length : 0,
+          isReadback
+            ? `Verifying restored calibration (${i + 1}/${entries.length})…`
+            : `Checking calibration file on SD card (${i + 1}/${entries.length})…`,
+        );
+        const dig = await digestBlob(item.file, false, c.stream_chunk_size);
+        observed.push({
+          vfs_path: String(item.vfsPath || ""),
+          size: Number(dig.size),
+          sha256: String(dig.sha256),
+        });
+      }
+      const receipt = JSON.parse(
+        verify_hdr3_restore_files_json(manifestJson, JSON.stringify(observed), isReadback),
+      );
+      emitProgress(id, 1, "Calibration files verified.");
+      return { ...receipt, observed };
+    }
+
     case "plan_hdr3_restore_usb":
-      return JSON.parse(plan_hdr3_restore_usb_json(String(payload.manifestJson || "")));
+      return JSON.parse(
+        plan_hdr3_restore_usb_json(
+          String(payload.manifestJson || ""),
+          JSON.stringify(Array.isArray(payload.observedSdSources) ? payload.observedSdSources : []),
+        ),
+      );
 
     case "parse_g_dbg":
       return JSON.parse(parse_g_dbg(new Uint8Array(payload.bytes)));

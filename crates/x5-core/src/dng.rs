@@ -439,6 +439,40 @@ pub const fn fuji_film_mode_profile_name(film_mode: u16) -> Option<&'static str>
     }
 }
 
+/// Map Fujifilm MakerNote `Saturation` (`0x1003`, emitted by stock X-HF1 `0x405376d8..0x40537730`)
+/// for the 5 monochrome and sepia Film Simulations onto the exact `AsShotProfileName` (`50934`)
+/// emitted by in-camera `v2.0.0-x.5.1` (`C2` + `C3b`).
+///
+/// X-HF1 monochrome/sepia `0x1003` encodings: `0x0500` `ACROS`, `0x0502` `ACROS+Ye Filter`,
+/// `0x0501` `ACROS+R Filter`, `0x0503` `ACROS+G Filter`, and `0x0310` `Sepia`.
+pub const fn fuji_saturation_profile_name(saturation: u16) -> Option<&'static str> {
+    match saturation {
+        0x0310 => Some("Fujifilm X half - Sepia"),
+        0x0500 => Some("Fujifilm X half - ACROS"),
+        0x0501 => Some("Fujifilm X half - ACROS+R Filter"),
+        0x0502 => Some("Fujifilm X half - ACROS+Ye Filter"),
+        0x0503 => Some("Fujifilm X half - ACROS+G Filter"),
+        _ => None,
+    }
+}
+
+/// Resolve the active Film Simulation `AsShotProfileName` (`50934`) across all 13 X half Film
+/// Simulations (8 color via MakerNote `0x1401` + 5 monochrome/sepia via MakerNote `0x1003`).
+pub const fn fuji_makernote_profile_name(
+    film_mode: Option<u16>,
+    saturation: Option<u16>,
+) -> Option<&'static str> {
+    if let Some(sat) = saturation
+        && let Some(name) = fuji_saturation_profile_name(sat)
+    {
+        return Some(name);
+    }
+    match film_mode {
+        Some(fm) => fuji_film_mode_profile_name(fm),
+        None => None,
+    }
+}
+
 /// Map EXIF `FNumber` (`f/2.8..f/11`, 1/3-EV stops) onto X-HF1 `curAvEntry` (`0..=12`), matching
 /// firmware `LSC_GAIN = (85 - curAvEntry)%` (`0x401f3f10`).
 pub fn xhf1_av_entry_for_f_number(f_number: Option<f64>) -> u32 {
@@ -483,8 +517,12 @@ pub fn encode_opcode_list2_bootliq_lsciq1(
     } else {
         DEFAULT_MAX_LSC_GAIN as f64
     };
+    // Fixed-point Q20 radial attenuation matching in-camera C3b (`patch_v1.rs` literal
+    // `0x6bdb229a = round(2^52 / (256 * 9722))`) for the canonical 80×60 `BOOTLIQ:LSCIQ1` grid.
+    const C3B_INV_AP_SCALE_80X60: u64 = 0x6bdb_229a;
     let av = av_entry.min(12);
     let q8 = ((85 - av) * 256) / 100;
+    let drop_q8 = (256 - q8) as u64;
     let drop_frac = (256 - q8) as f64 / 256.0;
     let gw = table.grid_w as usize;
     let gh = table.grid_h as usize;
@@ -524,7 +562,15 @@ pub fn encode_opcode_list2_bootliq_lsciq1(
             for x in 0..gw {
                 let dx = 2.0 * (x as f64) - gxm;
                 let base_g = crate::fif1::decode_minifloat_4e12m(table.samples[y * gw + x][ch]);
-                let scale = 1.0 - drop_frac * ((dx * dx + dy * dy) / r2_max);
+                let scale = if gw == 80 && gh == 60 {
+                    let dxi = 2 * (x as i64) - 79;
+                    let dyi = 2 * (y as i64) - 59;
+                    let r2 = (dxi * dxi + dyi * dyi) as u64;
+                    let s_q20 = (1u64 << 20) - ((drop_q8 * r2 * C3B_INV_AP_SCALE_80X60) >> 32);
+                    (s_q20 as f64) / ((1u64 << 20) as f64)
+                } else {
+                    1.0 - drop_frac * ((dx * dx + dy * dy) / r2_max)
+                };
                 let g = (base_g * scale).clamp(1.0, cap) as f32;
                 out.extend_from_slice(&g.to_be_bytes());
             }
@@ -613,10 +659,12 @@ pub struct Raw2DngOutput {
     pub gps_embedded: bool,
 }
 
-/// Auto-detect Sony IMX283 12-bit LSB (`4095`) vs 14-bit (`16383`) vs 16-bit MSB (`65520`/`65535`)
-/// sample alignment from the unpacked 16-bit LE buffer (`SPEC.md` §6.2).
+/// Auto-detect Sony IMX283 12-bit LSB (`4095`, factory OB `200`) vs 14-bit (`16383`, OB `800`) vs
+/// 16-bit MSB (`65520`/`65535`, factory OB `200 << 4 = 3200`, matching X-HF1 `0x402cd9a0` /
+/// `0x4060f688` and in-camera `v2.0.0-x.5.1` `C2`) from the unpacked 16-bit LE buffer (`§6.2`).
 fn detect_levels(
     pixels_le: &[u8],
+    trailer: &IcatchTrailer,
     black_override: Option<[u16; 4]>,
     white_override: Option<u16>,
 ) -> ([u16; 4], u16) {
@@ -630,23 +678,32 @@ fn detect_levels(
         low4_or |= v & 0x000F;
     }
 
-    let white = white_override.unwrap_or(if max_val <= 4_095 {
-        4_095
-    } else if max_val <= 16_383 {
-        16_383
-    } else if low4_or == 0 {
-        // 12-bit `[0..4095]` left-shifted by 4 into 16-bit container (`0xFFF0 = 65520`).
-        65_520
-    } else {
-        65_535
-    });
+    // Detect 12-bit `[0..4095]` left-shifted by 4 into a 16-bit container (`low4_or == 0`,
+    // `WhiteLevel = 0xFFF0 = 65520`) BEFORE `max_val <= 4095 / 16383` so pitch-dark / lens-cap
+    // `4864×3648` X-HF1 frames (`max_val <= 4095`) and dark 16-bit MSB frames (`max_val <= 16383`)
+    // never misclassify as 12-bit LSB or 14-bit.
+    let is_native_xhf1_msb = trailer.bits_per_pixel == 16
+        && trailer.active_w == 4_864
+        && trailer.active_h == 3_648
+        && low4_or == 0;
+
+    let white =
+        white_override.unwrap_or(if is_native_xhf1_msb || (low4_or == 0 && max_val > 4_095) {
+            65_520
+        } else if max_val <= 4_095 {
+            4_095
+        } else if max_val <= 16_383 {
+            16_383
+        } else {
+            65_535
+        });
 
     let black = black_override.unwrap_or(if white <= 4_095 {
-        [256, 256, 256, 256]
+        [200, 200, 200, 200]
     } else if white <= 16_383 {
-        [1_024, 1_024, 1_024, 1_024]
+        [800, 800, 800, 800]
     } else {
-        [4_096, 4_096, 4_096, 4_096]
+        [3_200, 3_200, 3_200, 3_200]
     });
 
     (black, white)
@@ -743,6 +800,7 @@ fn sanitize_basename(name: &str) -> Option<String> {
 
 fn build_fuji_xmp(exif: &ExifMetadata) -> Option<Vec<u8>> {
     if exif.fuji_film_mode.is_none()
+        && exif.fuji_saturation.is_none()
         && exif.fuji_grain_roughness.is_none()
         && exif.fuji_grain_size.is_none()
         && exif.fuji_white_balance.is_none()
@@ -752,6 +810,9 @@ fn build_fuji_xmp(exif: &ExifMetadata) -> Option<Vec<u8>> {
     let mut attrs = String::new();
     if let Some(fm) = exif.fuji_film_mode {
         attrs.push_str(&format!(" x5:FujiFilmMode=\"0x{fm:04x}\""));
+    }
+    if let Some(sat) = exif.fuji_saturation {
+        attrs.push_str(&format!(" x5:FujiSaturation=\"0x{sat:04x}\""));
     }
     if let Some(gr) = exif.fuji_grain_roughness {
         attrs.push_str(&format!(" x5:FujiGrainRoughness=\"{gr}\""));
@@ -779,8 +840,12 @@ pub fn convert_raw_to_dng(
     options: &DngOptions,
 ) -> Result<Raw2DngOutput> {
     let raw = parse_raw_file(inputs.raw_bytes)?;
-    let (black_level, white_level) =
-        detect_levels(raw.pixels_le, options.black_level, options.white_level);
+    let (black_level, white_level) = detect_levels(
+        raw.pixels_le,
+        &raw.trailer,
+        options.black_level,
+        options.white_level,
+    );
     if white_level == 0 || black_level.iter().any(|&b| b >= white_level) {
         return Err(X5Error::DngSelfCheck(format!(
             "invalid dynamic range: BlackLevel={black_level:?} must all be < WhiteLevel={white_level}"
@@ -996,8 +1061,7 @@ pub fn convert_raw_to_dng(
     )); // ActiveArea [top, left, bottom, right]
     if let Some(profile_name) = exif
         .as_ref()
-        .and_then(|e| e.fuji_film_mode)
-        .and_then(fuji_film_mode_profile_name)
+        .and_then(|e| fuji_makernote_profile_name(e.fuji_film_mode, e.fuji_saturation))
     {
         ifd0.push(TiffTag::ascii(50934, profile_name)); // AsShotProfileName (active Film Sim)
     }
@@ -1654,4 +1718,162 @@ fn audit_opcode_list3(buf: &[u8]) -> Result<u32> {
         ));
     }
     Ok(count)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::exif::parse_jpeg_exif;
+
+    fn trailer_for(w: u16, h: u16, bpp: u8) -> IcatchTrailer {
+        IcatchTrailer {
+            subtype: 0,
+            cfa: CfaPattern::Rggb,
+            bits_per_pixel: bpp,
+            image_type: 0,
+            reserved_attr: 0,
+            byte_stride: w.saturating_mul(2),
+            even_w: w,
+            buf_h: h,
+            active_w: w,
+            active_h: h,
+        }
+    }
+
+    fn le_bytes(samples: &[u16]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(samples.len() * 2);
+        for &s in samples {
+            out.extend_from_slice(&s.to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn detect_levels_uses_factory_ob_and_classifies_dark_16bit_msb_before_12_and_14_bit() {
+        let small = trailer_for(16, 12, 16);
+        let native = trailer_for(4_864, 3_648, 16);
+
+        assert_eq!(
+            detect_levels(&le_bytes(&[200, 1_501, 4_095]), &small, None, None),
+            ([200; 4], 4_095)
+        );
+        assert_eq!(
+            detect_levels(&le_bytes(&[200, 1_503, 3_901]), &native, None, None),
+            ([200; 4], 4_095)
+        );
+        assert_eq!(
+            detect_levels(&le_bytes(&[800, 9_005, 15_001]), &small, None, None),
+            ([800; 4], 16_383)
+        );
+        // Dark 16-bit MSB frame (low4_or == 0, 4095 < max <= 16383) must not become 14-bit.
+        assert_eq!(
+            detect_levels(&le_bytes(&[3_200, 6_400, 12_800]), &small, None, None),
+            ([3_200; 4], 65_520)
+        );
+        // Pitch-dark / lens-cap native 4864x3648 16-bit MSB frame (max <= 4095, low4_or == 0)
+        // must not become 12-bit LSB.
+        assert_eq!(
+            detect_levels(&le_bytes(&[3_184, 3_200, 3_520]), &native, None, None),
+            ([3_200; 4], 65_520)
+        );
+        assert_eq!(
+            detect_levels(&le_bytes(&[3_200, 65_520]), &native, None, None),
+            ([3_200; 4], 65_520)
+        );
+        assert_eq!(
+            detect_levels(&le_bytes(&[3_200, 60_003]), &small, None, None),
+            ([3_200; 4], 65_535)
+        );
+    }
+
+    fn build_minimal_fuji_jpeg(film_mode: Option<u16>, saturation: Option<u16>) -> Vec<u8> {
+        let mut mn_entries: Vec<(u16, u16)> = Vec::new();
+        if let Some(sat) = saturation {
+            mn_entries.push((0x1003, sat));
+        }
+        if let Some(fm) = film_mode {
+            mn_entries.push((0x1401, fm));
+        }
+        let mut mn = Vec::new();
+        mn.extend_from_slice(b"FUJIFILM");
+        mn.extend_from_slice(&12u32.to_le_bytes());
+        mn.extend_from_slice(&(mn_entries.len() as u16).to_le_bytes());
+        for (tag, val) in &mn_entries {
+            mn.extend_from_slice(&tag.to_le_bytes());
+            mn.extend_from_slice(&3u16.to_le_bytes());
+            mn.extend_from_slice(&1u32.to_le_bytes());
+            mn.extend_from_slice(&val.to_le_bytes());
+            mn.extend_from_slice(&[0, 0]);
+        }
+        mn.extend_from_slice(&0u32.to_le_bytes());
+
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(b"II");
+        tiff.extend_from_slice(&42u16.to_le_bytes());
+        tiff.extend_from_slice(&8u32.to_le_bytes());
+        tiff.extend_from_slice(&1u16.to_le_bytes());
+        tiff.extend_from_slice(&0x8769u16.to_le_bytes());
+        tiff.extend_from_slice(&4u16.to_le_bytes());
+        tiff.extend_from_slice(&1u32.to_le_bytes());
+        tiff.extend_from_slice(&26u32.to_le_bytes());
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+        tiff.extend_from_slice(&1u16.to_le_bytes());
+        tiff.extend_from_slice(&0x927Cu16.to_le_bytes());
+        tiff.extend_from_slice(&7u16.to_le_bytes());
+        tiff.extend_from_slice(&(mn.len() as u32).to_le_bytes());
+        tiff.extend_from_slice(&44u32.to_le_bytes());
+        tiff.extend_from_slice(&0u32.to_le_bytes());
+        tiff.extend_from_slice(&mn);
+
+        let app1_len = (2 + 6 + tiff.len()) as u16;
+        let mut jpg = vec![0xFF, 0xD8, 0xFF, 0xE1];
+        jpg.extend_from_slice(&app1_len.to_be_bytes());
+        jpg.extend_from_slice(b"Exif\0\0");
+        jpg.extend_from_slice(&tiff);
+        jpg.extend_from_slice(&[0xFF, 0xD9]);
+        jpg
+    }
+
+    #[test]
+    fn makernote_0x1003_maps_all_five_monochrome_and_sepia_profiles_into_dng() {
+        let cases = [
+            (0x0500, "Fujifilm X half - ACROS"),
+            (0x0502, "Fujifilm X half - ACROS+Ye Filter"),
+            (0x0501, "Fujifilm X half - ACROS+R Filter"),
+            (0x0503, "Fujifilm X half - ACROS+G Filter"),
+            (0x0310, "Fujifilm X half - Sepia"),
+        ];
+        let mut raw = le_bytes(&[3_200u16; 16 * 12]);
+        raw[0..2].copy_from_slice(&12_800u16.to_le_bytes());
+        raw.extend_from_slice(&encode_icatch_trailer(16, 12, CfaPattern::Rggb).unwrap());
+
+        for (sat, expected) in cases {
+            assert_eq!(fuji_saturation_profile_name(sat), Some(expected));
+            let jpg = build_minimal_fuji_jpeg(Some(0x0000), Some(sat));
+            let meta = parse_jpeg_exif(&jpg).unwrap();
+            assert_eq!(meta.fuji_saturation, Some(sat));
+            let out = convert_raw_to_dng(
+                &Raw2DngInputs {
+                    raw_bytes: &raw,
+                    jpeg_bytes: Some(&jpg),
+                    ..Default::default()
+                },
+                &DngOptions::default(),
+            )
+            .unwrap();
+            assert_eq!(out.black_level, [3_200; 4]);
+            assert_eq!(out.white_level, 65_520);
+            let mut needle = expected.as_bytes().to_vec();
+            needle.push(0);
+            assert!(
+                out.dng_bytes.windows(needle.len()).any(|w| w == needle),
+                "DNG missing AsShotProfileName {expected:?} for 0x1003=0x{sat:04x}"
+            );
+        }
+        assert_eq!(fuji_saturation_profile_name(0x0000), None);
+        assert_eq!(
+            fuji_makernote_profile_name(Some(0x0000), Some(0x0000)),
+            fuji_film_mode_profile_name(0x0000)
+        );
+    }
 }

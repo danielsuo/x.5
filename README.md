@@ -1,3 +1,9 @@
+> **Moved to [`libimg/camera`](https://github.com/libimg/camera):** This repository is archived and kept read-only for reference. All active development, updates, and issues now live in `libimg/camera`:
+>
+> - **Repository:** <https://github.com/libimg/camera>
+> - **Web installer & DNG converter:** <https://libimg.github.io/camera/x.5/>
+> - **Locations:** [`fw/src/targets/fujifilm_xhalf/`](https://github.com/libimg/camera/tree/main/fw/src/targets/fujifilm_xhalf) · [`cli/x5/`](https://github.com/libimg/camera/tree/main/cli/x5) · [`wasm/x5/`](https://github.com/libimg/camera/tree/main/wasm/x5) · [`web/x.5/`](https://github.com/libimg/camera/tree/main/web/x.5) · [`docs/fujifilm_xhalf.md`](https://github.com/libimg/camera/blob/main/docs/fujifilm_xhalf.md)
+
 # x.5
 
 Native in-camera uncompressed Adobe DNG 1.4 + JPEG capture (`IMAGE SIZE → L / M / S / L+RAW`) for the **FUJIFILM X half (`X-HF1`)** — with non-destructive factory lens corrections, calibrated dual-illuminant color, active Film Simulation profile tags, zero camera disassembly, mandatory verified camera backup, and one-step return to factory firmware.
